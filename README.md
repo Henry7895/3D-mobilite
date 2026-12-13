@@ -22,8 +22,15 @@ Pour en ajouter une : une ligne avec l'adresse de son GTFS, son fuseau et sa lic
 ## Sur téléphone
 Ouvrez l'adresse, puis « Sur l'écran d'accueil » dans le menu du navigateur.
 
+## Info trafic (Paris)
+1. Créez une clé gratuite sur https://prim.iledefrance-mobilites.fr
+2. Dépôt **Settings > Secrets and variables > Actions > New repository secret** : nom `PRIM_API_KEY`, valeur : la clé.
+3. **Actions > Info trafic > Run workflow**. Relevé ensuite environ toutes les 15 minutes (GitHub peut retarder).
+
+La durée des arrêts en station est illustrative.
+
 ## Limites
-- Positions **théoriques** calculées d'après les horaires. Aucun GPS, pas de temps réel ni d'alertes.
+- Positions **théoriques** calculées d'après les horaires. Aucun GPS, pas de temps réel.
 - Pas de widget ni d'affichage sur l'écran verrouillé : cela demande une application native.
 - Recherche d'adresses : villes françaises uniquement (IGN). Ailleurs, recherche d'arrêts.
 - Vérifiez la licence de chaque réseau avant de diffuser largement le site.

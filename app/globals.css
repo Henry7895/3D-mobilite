@@ -33,3 +33,11 @@ html,body { height:100%; margin:0; overflow:hidden; background:var(--bg); color:
   .safe-top { margin-top:env(safe-area-inset-top); }
   .safe-bottom { margin-bottom:env(safe-area-inset-bottom); }
 }
+
+@media (max-width:767px) {
+  .glass { box-shadow:0 4px 18px rgba(15,23,42,.14); }
+  section.glass, aside.glass { border-radius:1.6rem 1.6rem 1.6rem 1.6rem; }
+  section.glass::before, aside.glass::before { content:""; width:2.5rem; height:4px; border-radius:4px; background:var(--edge); margin:.5rem auto -.5rem; }
+  .badge { border-radius:999px; min-width:1.8rem; height:1.8rem; }
+  .timeline li { font-size:.72rem; }
+}

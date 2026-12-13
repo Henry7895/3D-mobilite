@@ -9,7 +9,8 @@ import { loadStyle } from "@/lib/client/style";
 import { vehicleLayer, type Placed } from "@/lib/client/models";
 import { along, cumulate, type LL } from "@/lib/geo";
 
-const homeView = () => ({ center: get().city!.center, zoom: get().city!.zoom, pitch: 50, bearing: -12 });
+// sur téléphone on démarre au niveau des rues, comme dans une application de suivi
+const homeView = () => ({ center: get().city!.center, zoom: innerWidth < 768 ? 14.6 : get().city!.zoom, pitch: innerWidth < 768 ? 60 : 50, bearing: -12 });
 let mapRef: maplibregl.Map | null = null;
 export const flyTo = (center: LL, zoom = 15.5) => mapRef?.flyTo({ center, zoom, pitch: get().mapMode === "classic" ? 0 : 60, duration: 1800, essential: true });
 export const home = () => { set({ follow: false }); mapRef?.flyTo({ ...homeView(), pitch: get().mapMode === "classic" ? 0 : 50, duration: 1500 }); };
@@ -71,14 +72,19 @@ export default function MapView() {
       const t = (now - v.at) / 1000, k = v.k;
       let i = 0; while (i + 3 < k.length && k[i + 2] <= t) i += 2;
       let d = k[i + 1];
-      if (i + 3 < k.length) d += Math.max(0, Math.min(1, (t - k[i]) / (k[i + 2] - k[i] || 1))) * (k[i + 3] - k[i + 1]);
+      let stopped = false;
+      if (i + 3 < k.length) {
+        const x = Math.max(0, Math.min(1, (t - k[i]) / (k[i + 2] - k[i] || 1)));
+        stopped = k[i + 3] === k[i + 1];
+        d += x * x * (3 - 2 * x) * (k[i + 3] - k[i + 1]); // démarrage et freinage progressifs
+      }
       // rattrapage progressif quand l'estimation change, au lieu d'un saut
       const prev = shown.get(v.id);
       // (dépend du temps écoulé et non du nombre d'images, sinon les véhicules traînent ou se figent)
       const clock = performance.now();
       if (prev && prev.pattern === v.pattern && clock - prev.t < 1000 && Math.abs(d - prev.d) < 300) d = prev.d + (d - prev.d) * (1 - Math.exp(-(clock - prev.t) / 250));
       shown.set(v.id, { d, pattern: v.pattern, t: clock });
-      return along(pat.shape, pat.cum, d);
+      return { ...along(pat.shape, pat.cum, d), stopped };
     }
 
     function frame() {
@@ -101,9 +107,9 @@ export default function MapView() {
         if (!at || !inZone(at.p)) continue;
         placedIds.push(v);
         const l = lines[v.line];
-        if (dots) features.push(point(at.p, { id: v.id, color: l.color, text: l.text, name: l.name, sel: selected ? 1 : 0 }));
+        if (dots) features.push(point(at.p, { id: v.id, color: l.color, text: l.text, name: l.name, img: `pill|${l.color}|${l.text}|${at.stopped ? "❚❚ " : ""}${l.name}`, sel: selected ? 1 : 0 }));
         if (close && bounds.contains(at.p)) placed.push({ mode: l.mode, lng: at.p[0], lat: at.p[1], bearing: at.bearing, color: l.color, selected });
-        if (selected && s.follow && !map.isMoving()) map.jumpTo({ center: at.p });
+        if (selected && s.follow && !map.isMoving()) map.jumpTo({ center: at.p, zoom: Math.max(map.getZoom(), 15) });
       }
       if (dots) { lastDots = t; (map.getSource("veh") as GeoJSONSource)?.setData(fc(features)); }
       three.update(close ? placed : [], zoom);
@@ -115,7 +121,7 @@ export default function MapView() {
       const s = get(), glyphs = !!map.getStyle().glyphs, strong = s.mapMode === "transport" || s.mapMode === "night";
       const empty = fc([]);
       for (const id of ["net", "stations", "busstops", "hl", "hlstops", "zone"]) map.addSource(id, { type: "geojson", data: empty });
-      map.addSource("veh", { type: "geojson", data: empty, cluster: true, clusterMaxZoom: 10, clusterRadius: 38 });
+      map.addSource("veh", { type: "geojson", data: empty, cluster: true, clusterMaxZoom: 11, clusterRadius: 38 });
       const w = (a: number, b: number): any => ["interpolate", ["linear"], ["zoom"], 9, a, 16, b];
       map.addLayer({ id: "zone", type: "line", source: "zone", paint: { "line-color": "#38bdf8", "line-width": 2, "line-dasharray": [2, 2] } });
       map.addLayer({ id: "net-glow", type: "line", source: "net", paint: { "line-color": ["get", "color"], "line-width": w(6, 18), "line-blur": w(5, 12), "line-opacity": strong ? 0.45 : 0.15 } });
@@ -130,11 +136,12 @@ export default function MapView() {
       map.addLayer({ id: "veh-cluster", type: "circle", source: "veh", filter: ["has", "point_count"], paint: { "circle-color": "#1d4ed8", "circle-radius": ["step", ["get", "point_count"], 13, 20, 17, 100, 23], "circle-stroke-color": "#7dd3fc", "circle-stroke-width": 1.5, "circle-opacity": 0.85 } });
       if (glyphs) map.addLayer({ id: "veh-count", type: "symbol", source: "veh", filter: ["has", "point_count"], layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-allow-overlap": true }, paint: { "text-color": "#fff" } });
       map.addLayer({ id: "veh-dot", type: "circle", source: "veh", filter: ["!", ["has", "point_count"]], paint: {
-        "circle-color": ["get", "color"], "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 3.5, 12, 7, 14, 11],
+        "circle-color": ["get", "color"], "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 3.5, 12, 7, 14, 9, 17, 6],
         "circle-stroke-color": ["case", ["==", ["get", "sel"], 1], "#38bdf8", "#ffffff"], "circle-stroke-width": ["case", ["==", ["get", "sel"], 1], 3, 1],
-        "circle-opacity": ["step", ["zoom"], 1, 13, 0.15], "circle-stroke-opacity": ["step", ["zoom"], 1, 13, 0] } });
+        "circle-opacity": 1, "circle-stroke-opacity": 1 } });
       if (!map.getLayer("vehicles-3d")) map.addLayer(three.layer);
-      if (glyphs) map.addLayer({ id: "veh-name", type: "symbol", source: "veh", minzoom: 12, filter: ["!", ["has", "point_count"]], layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-size": 11, "text-offset": [0, -1.6] }, paint: { "text-color": "#fff", "text-halo-color": ["get", "color"], "text-halo-width": 3 } });
+      // pastille « numéro de ligne » au-dessus du véhicule : toujours visible, même devant les bâtiments
+      map.addLayer({ id: "veh-name", type: "symbol", source: "veh", minzoom: 12, filter: ["!", ["has", "point_count"]], layout: { "icon-image": ["get", "img"], "icon-offset": [0, -26], "icon-allow-overlap": true, "icon-ignore-placement": true } });
     }
 
     function paintData(s: State) {
@@ -193,9 +200,26 @@ export default function MapView() {
       else set({ stop: top.properties.i, selected: null });
     });
 
+    // les pastilles sont dessinées à la demande (ne dépend pas des polices du fond de carte)
+    map.on("styleimagemissing", (e: { id: string }) => {
+      const [kind, color, text, name] = e.id.split("|");
+      if (kind !== "pill" || map.hasImage(e.id)) return;
+      const c = document.createElement("canvas"), g = c.getContext("2d")!, font = "bold 26px system-ui, sans-serif";
+      g.font = font;
+      c.width = Math.ceil(Math.max(52, g.measureText(name).width + 28)); c.height = 48;
+      g.font = font; g.textAlign = "center"; g.textBaseline = "middle";
+      g.beginPath(); g.roundRect(3, 3, c.width - 6, 42, 21); g.fillStyle = color; g.fill(); g.lineWidth = 4; g.strokeStyle = "#fff"; g.stroke();
+      g.fillStyle = text; g.fillText(name, c.width / 2, 25);
+      map.addImage(e.id, g.getImageData(0, 0, c.width, c.height), { pixelRatio: 2 });
+    });
+
     let prev = get();
     const unsub = subscribe(() => {
       const s = get(), p = prev; prev = s;
+      if (s.selected !== p.selected) {
+        if (innerWidth < 768) map.setPadding({ top: 0, left: 0, right: 0, bottom: s.selected ? 260 : 0 });
+        if (s.selected && !s.follow) set({ follow: true });
+      }
       if (s.mapMode !== p.mapMode || s.theme !== p.theme) applyStyle();
       if (s.highlight !== p.highlight || s.zone !== p.zone || s.lineFilter !== p.lineFilter || s.station !== p.station || s.modes !== p.modes || s.alerts !== p.alerts || s.operator !== p.operator || s.troubledOnly !== p.troubledOnly || s.destination !== p.destination || s.meta !== p.meta) paintData(s);
       if (s.modes !== p.modes) refresh();

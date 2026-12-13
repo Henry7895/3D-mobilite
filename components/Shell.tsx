@@ -34,6 +34,14 @@ export function locate(): Promise<[number, number] | null> {
   });
 }
 
+const PATHS: Record<string, string> = {
+  map: "M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14", info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 8v6m0-10v.5",
+  star: "m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1-4.5-4.3 6.1-.8Z", cog: "M4 7h10m4 0h2M4 17h2m4 0h10M14 4v6M10 14v6",
+  search: "m20 20-4-4m-5 2a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z", target: "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5v4m0 12v4M2 12h4m12 0h4",
+  north: "m12 3 5 16-5-4-5 4Z", tilt: "M4 19h16L15 7H9Zm4-6h8", filter: "M4 6h16M7 12h10m-7 6h4",
+};
+const Icon = ({ n }: { n: string }) => <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={PATHS[n]} /></svg>;
+
 function CityPicker() {
   const city = useStore((s) => s.city), cities = useStore((s) => s.cities);
   return (
@@ -44,18 +52,20 @@ function CityPicker() {
 }
 
 function TopBar() {
+  const [searching, setSearching] = useState(false);
   const meta = useStore((s) => s.meta), rt = useStore((s) => s.realtime), err = useStore((s) => s.fetchError);
   const theme = useStore((s) => s.theme), pos = useStore((s) => s.userPos), last = useStore((s) => s.lastUpdate);
   const status = err ? ["#f87171", "Hors ligne"] : !meta ? ["#94a3b8", "Connexion…"] : meta.demo ? ["#e879f9", "DÉMO fictive"]
-    : rt?.fetchedAt ? ["#4ade80", "Temps réel"] : ["#fbbf24", "Horaires théoriques"];
-  const detail = err ?? (meta?.demo ? "Réseau inventé, aucune donnée réelle" : !meta?.primConfigured ? "Version GitHub : horaires théoriques" : rt?.error ?? `Actualisé à ${age(rt?.fetchedAt ?? last)}`);
+    : rt?.fetchedAt ? ["#4ade80", "Temps réel"] : ["#fbbf24", "Horaires"];
+  const detail = err ?? (meta?.demo ? "Réseau inventé, aucune donnée réelle" : !meta?.primConfigured ? "Positions calculées d’après les horaires" : rt?.error ?? `Actualisé à ${age(rt?.fetchedAt ?? last)}`);
   return (
     <header className="glass safe-top pointer-events-auto absolute inset-x-2 top-2 z-40 flex h-14 items-center gap-2 rounded-2xl px-3">
       <Link href="/" className="shrink-0 font-black tracking-tight max-md:hidden">IDF <span style={{ color: "var(--accent)" }}>LIVE 3D</span><span className="mute block text-[10px] font-normal tracking-normal max-lg:hidden">Tous vos transports. Une seule carte. En temps réel.</span></Link>
       <CityPicker />
-      <SearchBar />
+      <button className="chip md:!hidden" aria-label="Rechercher" aria-expanded={searching} onClick={() => setSearching(!searching)}><Icon n="search" /></button>
+      <div className={`min-w-0 flex-1 md:flex ${searching ? "max-md:absolute max-md:inset-x-0 max-md:top-16 max-md:flex max-md:rounded-2xl max-md:bg-[var(--bg)]" : "max-md:hidden"}`}><SearchBar /></div>
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        <span className="chip !cursor-default" title={detail} role="status"><span className="h-2 w-2 rounded-full" style={{ background: status[0] }} /><span className="max-md:sr-only">{status[1]}</span></span>
+        <span className="chip !cursor-default" title={detail} role="status"><span className="h-2 w-2 rounded-full" style={{ background: status[0] }} /><span>{status[1]}</span></span>
         <span className="mute text-xs max-xl:hidden">{pos ? `${pos[1].toFixed(3)}, ${pos[0].toFixed(3)}` : "Position non partagée"}</span>
         <button className="chip max-md:!hidden" aria-label="Me géolocaliser" title="Me géolocaliser" onClick={async () => { const p = await locate(); if (p) (await import("./MapView")).flyTo(p, 15); }}>◉</button>
         <Clock />
@@ -73,8 +83,9 @@ function Filters() {
   const all = modes.length === MODES.length;
   const active = !all || zone || station || lineFilter.length || operator || destination || troubled;
   return (
-    <div className="pointer-events-auto absolute left-2 right-2 top-[4.5rem] z-10 md:left-[calc(23rem+6.5rem)] md:right-14">
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
+    <div className="pointer-events-auto absolute left-2 right-16 top-[4.75rem] z-10 md:left-[calc(23rem+6.5rem)] md:right-14">
+      <button className="chip glass md:!hidden" aria-expanded={open} onClick={() => setOpen(!open)}><Icon n="filter" /> Lignes</button>
+      <div className={`gap-1.5 overflow-x-auto pb-1 pt-1 md:flex ${open ? "flex" : "hidden"}`}>
         <button className="chip glass" aria-pressed={all} onClick={() => set({ modes: all ? [] : [...MODES] })}>Tous</button>
         {MODES.map((m) => <button key={m} className="chip glass" aria-pressed={modes.includes(m)} onClick={() => set({ modes: modes.includes(m) ? modes.filter((x) => x !== m) : [...modes, m] })}>{MODE_LABEL[m]}</button>)}
         <button className="chip glass" aria-expanded={open} onClick={() => setOpen(!open)}>Filtres ▾</button>
@@ -85,7 +96,7 @@ function Filters() {
         {station && <button className="chip glass" onClick={() => set({ station: null })}>Lignes de {station.name} ✕</button>}
         {lineFilter.length > 0 && <button className="chip glass" onClick={() => set({ lineFilter: [] })}>Ligne {lineFilter.map((i) => lines?.[i]?.name).join(", ")} ✕</button>}
       </div>}
-      {open && <div className="glass mt-2 grid max-w-md gap-2 rounded-xl p-3 text-sm">
+      {open && <div className="glass mt-2 max-h-[45dvh] overflow-y-auto grid max-w-md gap-2 rounded-xl p-3 text-sm">
         <label>Numéro de ligne<input className="field" placeholder="Ex. 174, A, T3a" onChange={(e) => { const q = e.target.value.trim().toLowerCase(); set({ lineFilter: q ? (lines ?? []).flatMap((l, i) => (l.name.toLowerCase() === q ? [i] : [])) : [] }); }} /></label>
         <label>Opérateur<select className="field" value={operator} onChange={(e) => set({ operator: e.target.value })}><option value="">Tous</option>{operators.map((o) => <option key={o}>{o}</option>)}</select></label>
         <label>Destination<input className="field" value={destination} onChange={(e) => set({ destination: e.target.value })} placeholder="Ex. La Défense" /></label>
@@ -122,16 +133,20 @@ function MapControls() {
   const mode = useStore((s) => s.mapMode), ok = useStore((s) => s.basemapOk), path = usePathname().replace(/(.)\/$/, "$1");
   const cam = async (a: Cam) => { const m = await import("./MapView"); if (a === "home") m.home(); else m.camera(a); };
   const near = async () => { const p = await locate(); if (p) (await import("./MapView")).flyTo(p, 16); };
-  const round = "glass flex h-11 w-11 items-center justify-center rounded-full text-base font-bold cursor-pointer";
+  const b = "flex h-11 w-11 items-center justify-center text-lg font-bold cursor-pointer";
   return (
     <>
-      <div className={`pointer-events-auto absolute right-2 top-[8rem] z-10 flex flex-col gap-2 md:hidden ${path !== "/" ? "hidden" : ""}`}>
-        <button className={round} onClick={() => savePrefs({ mapMode: mode === "classic" ? "3d" : "classic" })} aria-label="Basculer 2D / 3D">{mode === "classic" ? "3D" : "2D"}</button>
-        <button className={round} onClick={() => cam("tilt")} aria-label="Vue au niveau de la rue">⌂</button>
-        <button className={round} onClick={near} aria-label="Ma position">◎</button>
-        <button className={round} onClick={() => cam("north")} aria-label="Orienter au nord">▲</button>
-        <button className={round} onClick={() => cam("in")} aria-label="Zoomer">+</button>
-        <button className={round} onClick={() => cam("out")} aria-label="Dézoomer">−</button>
+      <div className={`pointer-events-auto absolute right-2 top-[4.75rem] z-10 flex flex-col items-center gap-2 md:hidden ${path !== "/" || drawer ? "hidden" : ""}`}>
+        <div className="glass flex flex-col divide-y divide-[var(--edge)] rounded-full">
+          <button className={b} onClick={() => savePrefs({ mapMode: mode === "classic" ? "3d" : "classic" })} aria-label="Basculer 2D / 3D"><span className="text-sm">{mode === "classic" ? "3D" : "2D"}</span></button>
+          <button className={b} onClick={() => cam("tilt")} aria-label="Vue au niveau de la rue"><Icon n="tilt" /></button>
+          <button className={b} onClick={near} aria-label="Ma position"><Icon n="target" /></button>
+          <button className={`${b} text-red-500`} onClick={() => cam("north")} aria-label="Orienter au nord"><Icon n="north" /></button>
+        </div>
+        <div className="glass flex flex-col rounded-full">
+          <button className={b} onClick={() => cam("in")} aria-label="Zoomer">+</button>
+          <button className={b} onClick={() => cam("out")} aria-label="Dézoomer">−</button>
+        </div>
       </div>
       <div className={`pointer-events-auto absolute top-[8rem] z-10 flex flex-col items-end gap-1 max-md:hidden ${drawer ? "right-[23.5rem]" : "right-3"}`}>
         {MAP_MODES.map(([m, label]) => <button key={m} className="chip glass" aria-pressed={mode === m} onClick={() => savePrefs({ mapMode: m })}>{label}</button>)}
@@ -148,10 +163,11 @@ function MapControls() {
   );
 }
 
-const TABS = [["/", "🗺", "Carte"], ["/stations", "◷", "Départs"], ["/itineraire", "⇄", "Trajet"], ["/favoris", "★", "Favoris"], ["/parametres", "⚙", "Réglages"]] as const;
+const TABS = [["/", "map", "Carte"], ["/trafic", "info", "Infos"], ["/favoris", "star", "Favoris"], ["/parametres", "cog", "Réglages"]] as const;
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname().replace(/(.)\/$/, "$1"), theme = useStore((s) => s.theme), demo = useStore((s) => s.meta?.demo), primOk = useStore((s) => s.meta?.primConfigured);
+  const bus = useStore((s) => s.bus);
   const err = useStore((s) => s.fetchError), metaOk = useStore((s) => !!s.meta), city = useStore((s) => !!s.city);
 
   useEffect(() => {
@@ -159,7 +175,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     loadCities().then(start).catch(() => set({ fetchError: "Liste des villes introuvable : la préparation des données a échoué." }));
     let off = false, t: ReturnType<typeof setInterval>;
     const loadMeta = () => api<any>("/api/meta").then((meta) => !off && set({ meta })).catch((e) => { if (!off) { set({ fetchError: e.message }); setTimeout(loadMeta, 5000); } });
-    const loadAlerts = () => api<any>("/api/traffic").then((r) => !off && set({ alerts: r.alerts, alertsError: r.error })).catch(() => {});
+    // sur GitHub Pages : https://<compte>.github.io/<dépôt>/
+    const owner = location.hostname.endsWith(".github.io") ? location.hostname.split(".")[0] : null;
+    const feed = owner ? `https://raw.githubusercontent.com/${owner}/${location.pathname.split("/")[1]}/trafic/traffic.json` : "";
+    const loadAlerts = () => api<any>(`/api/traffic?feed=${encodeURIComponent(feed)}`).then((r) => !off && set({ alerts: r.alerts, alertsError: r.error, alertsAt: r.fetchedAt })).catch(() => {});
     function start() {
       loadMeta(); loadAlerts();
       t = setInterval(() => !document.hidden && loadAlerts(), 120_000);
@@ -182,10 +201,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             </Link>
           ))}
         </nav>
-        <nav aria-label="Onglets" className="glass safe-bottom absolute inset-x-2 bottom-2 z-30 grid grid-cols-5 rounded-3xl p-1 md:hidden">
+        <nav aria-label="Onglets" className="glass safe-bottom absolute inset-x-2 bottom-2 z-30 grid grid-cols-4 rounded-[2rem] p-1 md:hidden">
           {TABS.map(([href, icon, label]) => (
             <Link key={href} href={href} aria-current={path === href ? "page" : undefined} className={`flex flex-col items-center rounded-2xl py-1.5 text-[11px] ${path === href ? "bg-[var(--accent)]/15 font-bold text-[var(--accent)]" : "mute"}`}>
-              <span aria-hidden className="text-lg leading-none">{icon}</span>{label}
+              <Icon n={icon} />{label}
             </Link>
           ))}
         </nav>
@@ -195,9 +214,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Dashboard />
         <VehicleDetails />
         <StopDetails />
-        {(demo || (metaOk && !primOk) || (err && !metaOk)) && (
+        {bus !== "ok" && metaOk && <p className="glass absolute bottom-24 left-1/2 z-10 w-max -translate-x-1/2 rounded-full px-3 py-1 text-xs md:bottom-3" role="status">{bus === "loading" ? "Chargement des bus…" : "Bus indisponibles : fichier trop lourd ou absent"}</p>}
+        {(demo || (err && !metaOk)) && (
           <p className="glass pointer-events-none absolute left-1/2 top-[7.25rem] z-10 w-max max-w-[70vw] -translate-x-1/2 rounded-full px-4 py-1.5 text-center text-xs font-semibold md:left-[60%]" role="status">
-            {err && !metaOk ? err : demo ? "MODE DÉMONSTRATION — réseau et véhicules fictifs" : "Positions théoriques d’après les horaires (pas de temps réel)"}
+            {err && !metaOk ? err : "DÉMO — véhicules fictifs"}
           </p>
         )}
       </div>

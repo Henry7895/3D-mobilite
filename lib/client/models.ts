@@ -43,7 +43,7 @@ export function vehicleLayer(center: [number, number]) {
   let renderer: THREE.WebGLRenderer | undefined, map: maplibregl.Map;
 
   function update(list: Placed[], zoom: number) {
-    const scale = Math.max(1.3, 1.5 * 2 ** (16.3 - zoom));
+    const scale = Math.max(innerWidth < 768 ? 1.9 : 1.3, 1.5 * 2 ** (16.3 - zoom));
     const used = new Map<Mode, number>();
     halo.visible = false;
     for (const v of list) {

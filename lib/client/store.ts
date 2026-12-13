@@ -11,20 +11,20 @@ export interface State {
   vehicles: LiveVehicle[]; truncated: number; skew: number; lastUpdate: number | null; fetchError: string | null;
   stats: { total: number; byMode: Record<Mode, number>; lines: number; estimatedRealtime: number; theoretical: number; gps: number } | null;
   realtime: { fetchedAt: number | null; error: string | null; journeys: number } | null;
-  alerts: Alert[]; alertsError: string | null;
+  alerts: Alert[]; alertsError: string | null; alertsAt: number | null;
   modes: Mode[]; lineFilter: number[]; operator: string; destination: string; troubledOnly: boolean;
   zone: { label: string; ring: LL[][] } | null; station: { name: string; lines: number[] } | null;
   theme: "dark" | "light"; mapMode: MapMode; basemapOk: boolean;
-  city: City | null; cities: City[];
+  city: City | null; cities: City[]; bus: "loading" | "ok" | "failed";
   selected: string | null; follow: boolean; stop: number | null; userPos: LL | null;
   highlight: { shapes: LL[][]; color: string[]; stops: LL[] } | null;
   favLines: string[]; favStops: { i: number; name: string }[];
 }
 let state: State = {
   meta: null, vehicles: [], truncated: 0, skew: 0, lastUpdate: null, fetchError: null, stats: null, realtime: null,
-  alerts: [], alertsError: null, modes: [...MODES], lineFilter: [], operator: "", destination: "", troubledOnly: false,
+  alerts: [], alertsError: null, alertsAt: null, modes: [...MODES], lineFilter: [], operator: "", destination: "", troubledOnly: false,
   zone: null, station: null, theme: "dark", mapMode: "night", basemapOk: true,
-  city: null, cities: [], selected: null, follow: false, stop: null, userPos: null, highlight: null, favLines: [], favStops: [],
+  city: null, cities: [], bus: "loading", selected: null, follow: false, stop: null, userPos: null, highlight: null, favLines: [], favStops: [],
 };
 const subs = new Set<() => void>();
 export const get = () => state;
@@ -42,6 +42,7 @@ export function api<T>(url: string): Promise<T> {
   if (!worker) {
     worker = new Worker(`${BASE}/worker.js`);
     worker.onmessage = ({ data }) => {
+      if (data.busReady || data.busFailed) set({ bus: data.busReady ? "ok" : "failed" });
       if (data.busReady || data.busFailed) return void window.dispatchEvent(new Event(data.busReady ? "idf-bus" : "idf-bus-failed"));
       const w = waiting.get(data.id); waiting.delete(data.id);
       if (data.error) w?.ko(new Error(data.error)); else w?.ok(data.body);
@@ -51,7 +52,7 @@ export function api<T>(url: string): Promise<T> {
   return new Promise<T>((ok, ko) => { waiting.set(id, { ok, ko }); worker!.postMessage({ id, url, city: get().city?.id ?? "idf", base: new URL(BASE || "/", location.href).href.replace(/\/$/, "") }); });
 }
 
-const KEY = "idf-live-3d";
+const KEY = "idf-live-3d-v3"; // nouvelle clé : les réglages par défaut s'appliquent
 export function loadPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem(KEY) ?? "{}");

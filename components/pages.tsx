@@ -61,6 +61,7 @@ export function ModePanel({ mode }: { mode?: Mode }) {
 export function Traffic() {
   const alerts = useStore((s) => s.alerts), error = useStore((s) => s.alertsError), lines = useStore((s) => s.meta?.lines), demo = useStore((s) => s.meta?.demo);
   const [kind, setKind] = useState("");
+  const at = useStore((s) => s.alertsAt);
   const kinds = [...new Set(alerts.map((a) => a.kind))];
   const rank = { bloquant: 0, perturbe: 1, info: 2 };
   const show = async (a: Alert) => {
@@ -73,8 +74,8 @@ export function Traffic() {
   };
   useEffect(() => () => set({ lineFilter: [], highlight: null }), []);
   return (
-    <Panel title="Alertes trafic" sub={demo ? "Exemple fictif" : "Source : Île-de-France Mobilités (PRIM)"}>
-      {error && <p className="mb-2 rounded-lg border border-amber-400/40 bg-amber-400/10 p-2 text-xs">Information trafic indisponible : {error}. {error === "Clé PRIM absente" && "Cette version GitHub n’a pas de serveur pour protéger une clé."}</p>}
+    <Panel title="Alertes trafic" sub={demo ? "Exemple fictif" : at ? `Île-de-France Mobilités · relevé à ${age(at)}` : "Île-de-France Mobilités (PRIM)"}>
+      {error && <p className="mb-2 rounded-lg border border-amber-400/40 bg-amber-400/10 p-2 text-xs">Information trafic indisponible : {error}. </p>}
       <select className="field mb-2" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Type de problème"><option value="">Tous les types</option>{kinds.map((k) => <option key={k}>{k}</option>)}</select>
       {!error && alerts.length === 0 && <p className="mute">Aucune perturbation signalée.</p>}
       {[...alerts].filter((a) => !kind || a.kind === kind).sort((a, b) => rank[a.severity] - rank[b.severity]).slice(0, 150).map((a) => (

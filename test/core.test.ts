@@ -57,3 +57,8 @@ test("itinéraire entre deux arrêts d'une même ligne", () => {
   const late = plan(s, [a.lon, a.lat], [b.lon, b.lat], target, true);
   assert.ok(late.length && late.every((i) => i.arrival <= target));
 });
+test("un véhicule s'arrête en station avant de repartir", async () => {
+  const { scheduledVehicles } = await import("../lib/server/schedule");
+  const stopped = scheduledVehicles(s, Date.now(), () => true).flatMap((v) => v.k.filter((_, i) => i % 2 === 1 && v.k[i] === v.k[i + 2]));
+  assert.ok(stopped.length > 0);
+});

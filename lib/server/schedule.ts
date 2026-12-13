@@ -30,11 +30,21 @@ export function scheduledVehicles(s: Store, now: number, accept: (line: number) 
       if (!accept(pat.line) || !serviceActive(s, s.trips[t * 4 + 1], day.ymd, day.weekday)) continue;
       const off = s.profiles[s.trips[t * 4 + 3]];
       let i = 1; while (i < off.length - 1 && off[i] <= rel) i++;
-      const span = off[i] - off[i - 1];
-      const d = pat.dist[i - 1] + (span ? (rel - off[i - 1]) / span : 1) * (pat.dist[i] - pat.dist[i - 1]);
+      // durée d'arrêt illustrative (le GTFS est arrondi à la minute)
+      const max = s.lines[pat.line].mode === "bus" ? 18 : 35;
+      const dwell = (n: number) => Math.min(max, Math.round((off[n + 1] - off[n]) * 0.35) || 0);
+      const leave = off[i - 1] + dwell(i - 1), span = off[i] - leave;
+      const stopped = rel < leave;
+      const x = stopped || span <= 0 ? 0 : (rel - leave) / span;
+      const d = pat.dist[i - 1] + x * (pat.dist[i] - pat.dist[i - 1]);
       const k = [0, Math.round(d)];
-      for (let j = i; j < off.length; j++) { k.push(off[j] - rel, pat.dist[j]); if (j - i >= 3 && off[j] - rel > HORIZON) break; }
-      out.push({ id: `th:${t}:${day.tag}`, line: pat.line, pattern: p, src: "th", next: pat.stops[i], dest: pat.head, delay: null, at: now, updated: now, k });
+      if (stopped) k.push(leave - rel, pat.dist[i - 1]);
+      for (let j = i; j < off.length; j++) {
+        k.push(off[j] - rel, pat.dist[j]);
+        if (j < off.length - 1) k.push(off[j] + dwell(j) - rel, pat.dist[j]);
+        if (j - i >= 3 && off[j] - rel > HORIZON) break;
+      }
+      out.push({ id: `th:${t}:${day.tag}`, line: pat.line, pattern: p, src: "th", next: pat.stops[stopped ? i - 1 : i], dest: pat.head, delay: null, at: now, updated: now, k });
     }
   }
   return out;
