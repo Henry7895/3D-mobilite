@@ -4,10 +4,10 @@ import type { MapMode } from "./store";
 const OFM = "https://tiles.openfreemap.org";
 const IGN = "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg";
 
-const buildings = (color: string, opacity: number): LayerSpecification => ({
+const buildings = (color: string, opacity: number, mid = "#4f6aa8", top = "#7dd3fc"): LayerSpecification => ({
   id: "idf-buildings", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 13,
   paint: {
-    "fill-extrusion-color": ["interpolate", ["linear"], ["coalesce", ["get", "render_height"], 8], 0, color, 80, "#4f6aa8", 250, "#7dd3fc"],
+    "fill-extrusion-color": ["interpolate", ["linear"], ["coalesce", ["get", "render_height"], 8], 0, color, 80, mid, 250, top],
     "fill-extrusion-height": ["interpolate", ["linear"], ["zoom"], 13, 0, 14.2, ["coalesce", ["get", "render_height"], 8]],
     "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
     "fill-extrusion-opacity": opacity,
@@ -33,6 +33,12 @@ export async function loadStyle(mode: MapMode, theme: "dark" | "light"): Promise
     else if (mode !== "transport" && name === "dark") {
       const at = style.layers.findIndex((l) => l.type === "symbol");
       style.layers.splice(at < 0 ? style.layers.length : at, 0, buildings("#1b2a4a", mode === "night" ? 0.85 : 0.95));
+    }
+    else if (mode !== "transport" && name === "liberty") {
+      style.layers = style.layers.filter((l) => l.type !== "fill-extrusion");
+      const at = style.layers.findIndex((l) => l.type === "symbol");
+      style.layers.splice(at < 0 ? style.layers.length : at, 0, buildings("#e7e1d8", 0.93, "#d5dbe6", "#b9c9e0"));
+      style.light = { anchor: "viewport", color: "#ffffff", intensity: 0.35, position: [1.3, 210, 35] };
     }
     return { ok: true, style };
   } catch {

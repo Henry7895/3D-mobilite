@@ -4,12 +4,12 @@ import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useStore } from "@/lib/client/store";
 
-export function Panel({ title, sub, children, onClose }: { title: string; sub?: string; children: ReactNode; onClose?: () => void }) {
+export function Panel({ title, sub, children, onClose, full }: { title: string; sub?: string; children: ReactNode; onClose?: () => void; full?: boolean }) {
   const router = useRouter();
   const sheet = useStore((s) => s.selected !== null || s.stop !== null); // sur téléphone, une seule feuille à la fois
   return (
     <motion.section initial={{ opacity: 0, x: -24 }} animate={{ opacity: 1, x: 0 }} aria-label={title}
-      className={`${sheet ? "max-md:!hidden " : ""}glass pointer-events-auto absolute z-20 max-md:!bg-[var(--bg)] flex flex-col rounded-2xl inset-x-2 bottom-[4.75rem] max-h-[58dvh] md:inset-x-auto md:left-[calc(5.5rem+0.5rem)] md:top-[4.5rem] md:bottom-3 md:max-h-none md:w-[23rem]`}>
+      className={`${sheet ? "max-md:!hidden " : ""}glass pointer-events-auto absolute z-20 max-md:!bg-[var(--bg)] flex flex-col rounded-2xl inset-x-2 bottom-[4.75rem] ${full ? "panel-full max-md:inset-x-0 max-md:!rounded-none max-md:bottom-[4.6rem]" : "max-h-[55dvh]"} md:inset-x-auto md:left-[calc(5.5rem+0.5rem)] md:top-[4.5rem] md:bottom-3 md:max-h-none md:w-[23rem]`}>
       <header className="flex items-start gap-2 p-4 pb-2">
         <div className="flex-1"><h1 className="text-lg font-semibold leading-tight">{title}</h1>{sub && <p className="mute text-xs">{sub}</p>}</div>
         <button className="chip" onClick={onClose ?? (() => router.push("/"))} aria-label="Fermer le panneau">✕</button>

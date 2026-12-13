@@ -6,6 +6,7 @@ import { along, cumulate, type LL } from "@/lib/geo";
 import { MODE_LABEL } from "@/lib/types";
 import { Badge } from "./ui";
 import { flyTo } from "./MapView";
+import { followVehicle, stopLive } from "@/lib/client/live";
 
 function Drawer({ title, onClose, peek, children }: { title: React.ReactNode; onClose: () => void; peek?: React.ReactNode; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -26,7 +27,7 @@ export function VehicleDetails() {
   const line = useStore((s) => (v ? s.meta?.lines[v.line] : undefined));
   const demo = useStore((s) => s.meta?.demo);
   const alerts = useStore((s) => s.alerts);
-  const follow = useStore((s) => s.follow);
+  const follow = useStore((s) => s.live?.id === s.selected);
   const fav = useStore((s) => !!line && s.favLines.includes(line.id));
   const [pattern, setPattern] = useState<any>(null);
   const [, tick] = useState(0);
@@ -82,7 +83,7 @@ export function VehicleDetails() {
         <Info k={v.src === "rt" ? "Données reçues à" : "Calculé à"} v={age(v.updated)} />
       </dl>
       <div className="my-3 flex flex-wrap gap-2">
-        <button className="chip" aria-pressed={follow} onClick={() => { set({ follow: !follow }); if (!follow && pos) flyTo(pos, 16); }}>{follow ? "Suivi actif" : "Suivre"}</button>
+        <button className="chip" aria-pressed={follow} onClick={() => { if (follow) { stopLive(); set({ follow: false }); } else { set({ follow: true }); if (pos) flyTo(pos, 16); followVehicle(v.id); } }}>{follow ? "Arrêter le suivi" : "🔔 Suivre"}</button>
         <button className="chip" aria-pressed={fav} onClick={() => toggleFavLine(line.id)}>{fav ? "★ Favori" : "☆ Ligne favorite"}</button>
       </div>
       {mine.length > 0 && <div className="mb-3"><h3 className="font-semibold">Alertes sur la ligne</h3>{mine.slice(0, 4).map((a) => <p key={a.id} className="mt-1 text-xs">⚠ {a.title}</p>)}</div>}

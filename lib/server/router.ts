@@ -7,7 +7,7 @@ import { meters, slice, type LL } from "../geo";
 const SPEED = 1.2, DETOUR = 1.3;
 export const walkSec = (m: number) => Math.round((m * DETOUR) / SPEED);
 
-export interface Leg { type: "walk" | "ride"; from: string; to: string; start: number; end: number; line?: number; dest?: string; stops?: string[]; geometry: LL[] }
+export interface Leg { type: "walk" | "ride"; from: string; to: string; start: number; end: number; line?: number; dest?: string; stops?: string[]; times?: number[]; geometry: LL[] }
 export interface Itinerary { departure: number; arrival: number; duration: number; transfers: number; walk: number; legs: Leg[]; tags: string[] }
 
 type Label = { t: number; from: number; pattern?: number; trip?: number; board?: number; alight?: number };
@@ -96,6 +96,7 @@ function build(s: Store, rounds: Map<number, Label>[], hit: { round: number; sto
       type: "ride", line: pat.line, dest: pat.head, from: s.stops[l.from].name, to: s.stops[stop].name,
       start: ep(start + off[l.board!]), end: ep(start + off[l.alight!]),
       stops: pat.stops.slice(l.board!, l.alight! + 1).map((i) => s.stops[i].name),
+      times: pat.stops.slice(l.board!, l.alight! + 1).map((_, n) => ep(start + off[l.board! + n])),
       geometry: slice(pat.shape, cum, pat.dist[l.board!], pat.dist[l.alight!]),
     });
     stop = l.from; k--;
@@ -114,12 +115,12 @@ function build(s: Store, rounds: Map<number, Label>[], hit: { round: number; sto
   };
 }
 
-export function planDeparture(s: Store, origin: LL, dest: LL, when: number): Itinerary[] {
+export function planDeparture(s: Store, origin: LL, dest: LL, when: number, wide = 1): Itinerary[] {
   const p = paris(when), epoch0 = Math.floor(when / 1000) * 1000 - p.sec * 1000;
   const out: Itinerary[] = [];
   for (const [radius, foot, shift] of [[900, true, 0], [500, false, 0], [900, true, 600]] as const) {
     const depart = p.sec + shift;
-    const { rounds, found } = search(s, origin, dest, depart, p, radius, foot);
+    const { rounds, found } = search(s, origin, dest, depart, p, radius * wide, foot);
     for (const hit of found) out.push(build(s, rounds, hit, origin, dest, depart, epoch0));
   }
   return out;
@@ -149,4 +150,22 @@ export function plan(s: Store, origin: LL, dest: LL, when: number, arriveBy: boo
     if (ok.length) return choose(ok.sort((a, b) => b.departure - a.departure).slice(0, 4));
   }
   return [];
+}
+
+/** Rien à l'heure demandée : on élargit la marche, puis on cherche plus tard (nuit, service terminé). */
+export function fallback(s: Store, origin: LL, dest: LL, when: number): { list: Itinerary[]; note: string } {
+  const wider = choose(planDeparture(s, origin, dest, when, 2.2));
+  if (wider.length) return { list: wider, note: "Peu d’arrêts à proximité : la marche est plus longue que d’habitude." };
+  for (let h = 1; h <= 10; h++) {
+    const later = choose(planDeparture(s, origin, dest, when + h * 3_600_000, 2.2));
+    if (later.length) return { list: later, note: "Aucun départ à l’heure demandée : voici les premiers trajets suivants." };
+  }
+  return { list: [], note: "" };
+}
+export function walkOnly(origin: LL, dest: LL, when: number): Itinerary | null {
+  const m = meters(origin, dest);
+  if (m > 2500) return null;
+  const sec = walkSec(m);
+  return { departure: when, arrival: when + sec * 1000, duration: sec, transfers: 0, walk: sec, tags: ["À pied"],
+    legs: [{ type: "walk", from: "Départ", to: "Arrivée", start: when, end: when + sec * 1000, geometry: [origin, dest] }] };
 }

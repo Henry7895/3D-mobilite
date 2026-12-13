@@ -8,6 +8,9 @@ import { makeFilter } from "@/lib/client/filters";
 import { MODES, MODE_LABEL, type Mode } from "@/lib/types";
 import SearchBar from "./Search";
 import { VehicleDetails, StopDetails } from "./details";
+import LiveCard from "./LiveCard";
+import Nearby from "./Nearby";
+import { setupApp, InstallBanner } from "./Install";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false });
 
@@ -24,17 +27,23 @@ function Clock() {
   return <time className="tabular-nums text-sm font-semibold max-sm:hidden">{now?.toLocaleTimeString("fr-FR", { timeZone: zone() })}</time>;
 }
 
+let watch: number | null = null;
 export function locate(): Promise<[number, number] | null> {
   return new Promise((ok) => {
     if (!navigator.geolocation) { alert("La géolocalisation n’est pas disponible sur ce navigateur."); return ok(null); }
     navigator.geolocation.getCurrentPosition(
-      (p) => { const at: [number, number] = [p.coords.longitude, p.coords.latitude]; set({ userPos: at }); ok(at); },
+      (p) => {
+        const at: [number, number] = [p.coords.longitude, p.coords.latitude]; set({ userPos: at }); ok(at);
+        // puis la position s'affine et suit vos déplacements
+        watch ??= navigator.geolocation.watchPosition((n) => get().userPos && set({ userPos: [n.coords.longitude, n.coords.latitude] }), () => {}, { enableHighAccuracy: true, maximumAge: 5000 });
+      },
       (e) => { alert(e.code === 1 ? "Autorisation de localisation refusée." : "Position introuvable."); ok(null); },
       { enableHighAccuracy: true, timeout: 10_000 });
   });
 }
 
 const PATHS: Record<string, string> = {
+  route: "M6 19a2 2 0 1 0 0-.1M18 5a2 2 0 1 0 0-.1M8 19h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7",
   map: "M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14", info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 8v6m0-10v.5",
   star: "m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1-4.5-4.3 6.1-.8Z", cog: "M4 7h10m4 0h2M4 17h2m4 0h10M14 4v6M10 14v6",
   search: "m20 20-4-4m-5 2a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z", target: "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5v4m0 12v4M2 12h4m12 0h4",
@@ -52,6 +61,8 @@ function CityPicker() {
 }
 
 function TopBar() {
+  const path = usePathname().replace(/(.)\/$/, "$1");
+  const full = ["/itineraire", "/favoris", "/parametres", "/about"].includes(path);
   const [searching, setSearching] = useState(false);
   const meta = useStore((s) => s.meta), rt = useStore((s) => s.realtime), err = useStore((s) => s.fetchError);
   const theme = useStore((s) => s.theme), pos = useStore((s) => s.userPos), last = useStore((s) => s.lastUpdate);
@@ -59,13 +70,14 @@ function TopBar() {
     : rt?.fetchedAt ? ["#4ade80", "Temps réel"] : ["#fbbf24", "Horaires"];
   const detail = err ?? (meta?.demo ? "Réseau inventé, aucune donnée réelle" : !meta?.primConfigured ? "Positions calculées d’après les horaires" : rt?.error ?? `Actualisé à ${age(rt?.fetchedAt ?? last)}`);
   return (
-    <header className="glass safe-top pointer-events-auto absolute inset-x-2 top-2 z-40 flex h-14 items-center gap-2 rounded-2xl px-3">
+    <header className={`${full ? "max-md:!hidden " : ""}glass safe-top pointer-events-auto absolute inset-x-2 top-2 z-40 flex h-14 items-center gap-2 rounded-2xl px-3`}>
       <Link href="/" className="shrink-0 font-black tracking-tight max-md:hidden">IDF <span style={{ color: "var(--accent)" }}>LIVE 3D</span><span className="mute block text-[10px] font-normal tracking-normal max-lg:hidden">Tous vos transports. Une seule carte. En temps réel.</span></Link>
       <CityPicker />
+      <Link href="/itineraire" className={`min-w-0 flex-1 truncate rounded-full bg-[var(--edge)] px-4 py-2 text-sm font-semibold md:hidden ${searching ? "invisible" : ""}`}>Où allez-vous ?</Link>
       <button className="chip md:!hidden" aria-label="Rechercher" aria-expanded={searching} onClick={() => setSearching(!searching)}><Icon n="search" /></button>
       <div className={`min-w-0 flex-1 md:flex ${searching ? "max-md:absolute max-md:inset-x-0 max-md:top-16 max-md:flex max-md:rounded-2xl max-md:bg-[var(--bg)]" : "max-md:hidden"}`}><SearchBar /></div>
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        <span className="chip !cursor-default" title={detail} role="status"><span className="h-2 w-2 rounded-full" style={{ background: status[0] }} /><span>{status[1]}</span></span>
+        <span className="chip !cursor-default" title={detail} role="status"><span className="h-2 w-2 rounded-full" style={{ background: status[0] }} /><span className="max-md:hidden">{status[1]}</span></span>
         <span className="mute text-xs max-xl:hidden">{pos ? `${pos[1].toFixed(3)}, ${pos[0].toFixed(3)}` : "Position non partagée"}</span>
         <button className="chip max-md:!hidden" aria-label="Me géolocaliser" title="Me géolocaliser" onClick={async () => { const p = await locate(); if (p) (await import("./MapView")).flyTo(p, 15); }}>◉</button>
         <Clock />
@@ -83,7 +95,7 @@ function Filters() {
   const all = modes.length === MODES.length;
   const active = !all || zone || station || lineFilter.length || operator || destination || troubled;
   return (
-    <div className="pointer-events-auto absolute left-2 right-16 top-[4.75rem] z-10 md:left-[calc(23rem+6.5rem)] md:right-14">
+    <div className="pointer-events-auto absolute left-2 right-16 top-[4.75rem] z-10 max-md:hidden md:left-[calc(23rem+6.5rem)] md:right-14">
       <button className="chip glass md:!hidden" aria-expanded={open} onClick={() => setOpen(!open)}><Icon n="filter" /> Lignes</button>
       <div className={`gap-1.5 overflow-x-auto pb-1 pt-1 md:flex ${open ? "flex" : "hidden"}`}>
         <button className="chip glass" aria-pressed={all} onClick={() => set({ modes: all ? [] : [...MODES] })}>Tous</button>
@@ -130,22 +142,19 @@ function Dashboard() {
 type Cam = "left" | "right" | "top" | "tilt" | "home" | "in" | "out" | "north";
 function MapControls() {
   const drawer = useStore((s) => s.selected !== null || s.stop !== null);
+  const live = useStore((s) => !!s.live);
   const mode = useStore((s) => s.mapMode), ok = useStore((s) => s.basemapOk), path = usePathname().replace(/(.)\/$/, "$1");
   const cam = async (a: Cam) => { const m = await import("./MapView"); if (a === "home") m.home(); else m.camera(a); };
   const near = async () => { const p = await locate(); if (p) (await import("./MapView")).flyTo(p, 16); };
   const b = "flex h-11 w-11 items-center justify-center text-lg font-bold cursor-pointer";
   return (
     <>
-      <div className={`pointer-events-auto absolute right-2 top-[4.75rem] z-10 flex flex-col items-center gap-2 md:hidden ${path !== "/" || drawer ? "hidden" : ""}`}>
+      <div className={`pointer-events-auto absolute right-2 ${live ? "top-[11rem]" : "top-[4.75rem]"} z-10 flex flex-col items-center gap-2 md:hidden ${path !== "/" || drawer ? "hidden" : ""}`}>
         <div className="glass flex flex-col divide-y divide-[var(--edge)] rounded-full">
           <button className={b} onClick={() => savePrefs({ mapMode: mode === "classic" ? "3d" : "classic" })} aria-label="Basculer 2D / 3D"><span className="text-sm">{mode === "classic" ? "3D" : "2D"}</span></button>
           <button className={b} onClick={() => cam("tilt")} aria-label="Vue au niveau de la rue"><Icon n="tilt" /></button>
           <button className={b} onClick={near} aria-label="Ma position"><Icon n="target" /></button>
           <button className={`${b} text-red-500`} onClick={() => cam("north")} aria-label="Orienter au nord"><Icon n="north" /></button>
-        </div>
-        <div className="glass flex flex-col rounded-full">
-          <button className={b} onClick={() => cam("in")} aria-label="Zoomer">+</button>
-          <button className={b} onClick={() => cam("out")} aria-label="Dézoomer">−</button>
         </div>
       </div>
       <div className={`pointer-events-auto absolute top-[8rem] z-10 flex flex-col items-end gap-1 max-md:hidden ${drawer ? "right-[23.5rem]" : "right-3"}`}>
@@ -163,7 +172,7 @@ function MapControls() {
   );
 }
 
-const TABS = [["/", "map", "Carte"], ["/trafic", "info", "Infos"], ["/favoris", "star", "Favoris"], ["/parametres", "cog", "Réglages"]] as const;
+const TABS = [["/", "map", "Carte"], ["/itineraire", "route", "Itinéraire"], ["/trafic", "info", "Infos"], ["/favoris", "star", "Favoris"], ["/parametres", "cog", "Réglages"]] as const;
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname().replace(/(.)\/$/, "$1"), theme = useStore((s) => s.theme), demo = useStore((s) => s.meta?.demo), primOk = useStore((s) => s.meta?.primConfigured);
@@ -172,6 +181,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     loadPrefs();
+    setupApp();
     loadCities().then(start).catch(() => set({ fetchError: "Liste des villes introuvable : la préparation des données a échoué." }));
     let off = false, t: ReturnType<typeof setInterval>;
     const loadMeta = () => api<any>("/api/meta").then((meta) => !off && set({ meta })).catch((e) => { if (!off) { set({ fetchError: e.message }); setTimeout(loadMeta, 5000); } });
@@ -201,7 +211,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             </Link>
           ))}
         </nav>
-        <nav aria-label="Onglets" className="glass safe-bottom absolute inset-x-2 bottom-2 z-30 grid grid-cols-4 rounded-[2rem] p-1 md:hidden">
+        <nav aria-label="Onglets" className="glass safe-bottom absolute inset-x-2 bottom-2 z-30 grid grid-cols-5 rounded-[2rem] p-1 md:hidden">
           {TABS.map(([href, icon, label]) => (
             <Link key={href} href={href} aria-current={path === href ? "page" : undefined} className={`flex flex-col items-center rounded-2xl py-1.5 text-[11px] ${path === href ? "bg-[var(--accent)]/15 font-bold text-[var(--accent)]" : "mute"}`}>
               <Icon n={icon} />{label}
@@ -212,11 +222,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Filters />
         <MapControls />
         <Dashboard />
+        {path === "/" && <Nearby />}
+        <LiveCard />
+        <InstallBanner />
         <VehicleDetails />
         <StopDetails />
-        {bus !== "ok" && metaOk && <p className="glass absolute bottom-24 left-1/2 z-10 w-max -translate-x-1/2 rounded-full px-3 py-1 text-xs md:bottom-3" role="status">{bus === "loading" ? "Chargement des bus…" : "Bus indisponibles : fichier trop lourd ou absent"}</p>}
+        {bus !== "ok" && metaOk && <p className="glass absolute bottom-[17rem] left-1/2 z-10 w-max -translate-x-1/2 rounded-full px-3 py-1 text-xs md:bottom-3" role="status">{bus === "loading" ? "Chargement des bus…" : "Bus indisponibles : fichier trop lourd ou absent"}</p>}
         {(demo || (err && !metaOk)) && (
-          <p className="glass pointer-events-none absolute left-1/2 top-[7.25rem] z-10 w-max max-w-[70vw] -translate-x-1/2 rounded-full px-4 py-1.5 text-center text-xs font-semibold md:left-[60%]" role="status">
+          <p className="glass pointer-events-none absolute left-1/2 top-[4.4rem] z-10 w-max max-w-[70vw] -translate-x-1/2 rounded-full px-4 py-1.5 text-center text-xs font-semibold md:left-[60%]" role="status">
             {err && !metaOk ? err : "DÉMO — véhicules fictifs"}
           </p>
         )}

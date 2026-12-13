@@ -1,6 +1,7 @@
 import { buildStore, type Store } from "../server/store";
 import type { Network } from "../types";
 import { setTimeZone } from "../server/time";
+import { GET as track } from "../api/track";
 import { GET as meta } from "../api/meta";
 import { GET as vehicles } from "../api/vehicles";
 import { GET as patterns } from "../api/patterns";
@@ -14,7 +15,7 @@ import { GET as journeys } from "../api/journeys";
 import { GET as geocode } from "../api/geocode";
 import { GET as commune } from "../api/commune";
 
-const routes: Record<string, (s: Store, q: URLSearchParams) => unknown> = { meta, vehicles, patterns, pattern, line, network, stops, stop, traffic, journeys, geocode, commune };
+const routes: Record<string, (s: Store, q: URLSearchParams) => unknown> = { meta, vehicles, patterns, pattern, line, network, stops, stop, traffic, journeys, geocode, commune, track };
 let base = "", city = "idf";
 let store: Promise<Store> | null = null;
 let net: Network;

@@ -10,6 +10,8 @@ import { Panel, Badge } from "./ui";
 import { usePlaces, PlaceList, type Place } from "./Search";
 import { flyTo, fit, home } from "./MapView";
 import { locate } from "./Shell";
+import { followTrip } from "@/lib/client/live";
+import { InstallHelp } from "./Install";
 
 export function Home() {
   const stats = useStore((s) => s.stats), alerts = useStore((s) => s.alerts), demo = useStore((s) => s.meta?.demo);
@@ -92,67 +94,91 @@ export function Traffic() {
   );
 }
 
-function PlaceField({ label, value, onPick }: { label: string; value: Place | null; onPick: (p: Place | null) => void }) {
-  const [term, setTerm] = useState("");
-  const places = usePlaces(value ? "" : term);
+type Form = { from: Place | null; to: Place | null; fromText: string; toText: string };
+let saved: Form = { from: null, to: null, fromText: "", toText: "" }; // conservé quand on change d'onglet
+let savedResult: any = null;
+
+function PlaceField({ label, value, text, onChange }: { label: string; value: Place | null; text: string; onChange: (p: Place | null, text: string) => void }) {
+  const [focus, setFocus] = useState(false);
+  const places = usePlaces(value || !focus ? "" : text);
   return (
-    <div className="mb-2"><label className="mute text-xs">{label}
-      <input className="field" value={value?.label ?? term} onChange={(e) => { onPick(null); setTerm(e.target.value); }} placeholder="Gare, arrêt ou adresse" /></label>
-      {!value && places.length > 0 && <PlaceList places={places} onPick={(p) => { onPick(p); setTerm(p.label); }} />}
+    <div className="mb-2 min-w-0"><input className="field" aria-label={label} value={text} placeholder={label} autoComplete="off"
+      onFocus={(e) => { setFocus(true); if (value?.label === "Ma position") e.target.select(); }} onChange={(e) => onChange(null, e.target.value)} />
+      {!value && places.length > 0 && <PlaceList places={places} onPick={(p) => { onChange(p, p.label); setFocus(false); }} />}
     </div>
   );
 }
+/** Texte saisi sans toucher une suggestion : on prend la première */
+async function resolve(text: string): Promise<Place | null> {
+  if (text.trim().length < 2) return null;
+  const stops = await api<any[]>(`/api/stops?q=${encodeURIComponent(text)}`).catch(() => []);
+  if (stops[0]) return { label: stops[0].name, lon: stops[0].lon, lat: stops[0].lat };
+  return (await api<Place[]>(`/api/geocode?q=${encodeURIComponent(text)}`).catch(() => []))[0] ?? null;
+}
 
 export function Journey() {
-  const [from, setFrom] = useState<Place | null>(null), [to, setTo] = useState<Place | null>(null);
+  const router = useRouter();
+  const [form, setForm] = useState<Form>(() => {
+    const at = get().userPos;
+    return !saved.from && !saved.fromText && at ? { ...saved, from: { label: "Ma position", lon: at[0], lat: at[1] }, fromText: "Ma position" } : saved;
+  });
   const [when, setWhen] = useState(""), [arrive, setArrive] = useState(false);
-  const [res, setRes] = useState<any>(null), [busy, setBusy] = useState(false), [error, setError] = useState(""), [chosen, setChosen] = useState(0);
+  const [res, setRes] = useState<any>(savedResult), [busy, setBusy] = useState(false), [error, setError] = useState(""), [chosen, setChosen] = useState(0);
   const lines = useStore((s) => s.meta?.lines);
-  useEffect(() => () => set({ highlight: null }), []);
-  const draw = (it: any, i: number) => {
-    setChosen(i);
-    const shapes: LL[][] = it.legs.map((l: any) => l.geometry).filter((g: LL[]) => g.length > 1);
-    const colors = it.legs.filter((l: any) => l.geometry.length > 1).map((l: any) => (l.type === "walk" ? "#94a3b8" : lines?.[l.line]?.color ?? "#38bdf8"));
-    set({ highlight: { shapes, color: colors, stops: shapes.map((s) => s[0]) } });
-    fit(shapes.flat());
-  };
+  useEffect(() => { saved = form; }, [form]);
+  useEffect(() => { savedResult = res; }, [res]);
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!from || !to) return setError("Choisissez un départ et une destination dans les suggestions.");
-    setBusy(true); setError(""); setRes(null);
-    const q = new URLSearchParams({ from: `${from.lon},${from.lat}`, to: `${to.lon},${to.lat}`, arrive: arrive ? "1" : "0" });
-    if (when) q.set("when", String(new Date(when).getTime()));
-    try { const r = await api<any>(`/api/journeys?${q}`); setRes(r); if (r.itineraries[0]) draw(r.itineraries[0], 0); }
-    catch (err) { setError((err as Error).message); }
+    (document.activeElement as HTMLElement | null)?.blur();
+    setBusy(true); setError(""); setRes(null); setChosen(0);
+    try {
+      const from = form.from ?? (await resolve(form.fromText)), to = form.to ?? (await resolve(form.toText));
+      if (!from || !to) throw new Error(`Lieu introuvable : précisez ${!from ? "le départ" : "la destination"} (gare, arrêt ou adresse).`);
+      setForm({ from, to, fromText: from.label, toText: to.label });
+      const q = new URLSearchParams({ from: `${from.lon},${from.lat}`, to: `${to.lon},${to.lat}`, arrive: arrive ? "1" : "0" });
+      if (when) q.set("when", String(new Date(when).getTime()));
+      setRes(await api<any>(`/api/journeys?${q}`));
+    } catch (err) { setError((err as Error).message); }
     setBusy(false);
   };
+  const go = (it: any) => { followTrip(it); router.push("/"); fit(it.legs.flatMap((l: any) => l.geometry)); };
+  const mine = async () => { const p = await locate(); if (p) setForm((f) => ({ ...f, from: { label: "Ma position", lon: p[0], lat: p[1] }, fromText: "Ma position" })); };
+
   return (
-    <Panel title="Itinéraire" sub="Heures saisies dans le fuseau de votre appareil">
+    <Panel full title="Itinéraire" sub="Horaires prévus, sans temps réel">
       <form onSubmit={submit}>
-        <PlaceField label="Départ" value={from} onPick={setFrom} />
-        <button type="button" className="chip mb-2" onClick={async () => { const p = await locate(); if (p) setFrom({ label: "Ma position", lon: p[0], lat: p[1] }); }}>◉ Depuis ma position</button>
-        <PlaceField label="Destination" value={to} onPick={setTo} />
-        <div className="mb-2 flex gap-2">
-          <select className="field !w-32" value={arrive ? "a" : "d"} onChange={(e) => setArrive(e.target.value === "a")} aria-label="Départ ou arrivée"><option value="d">Partir à</option><option value="a">Arriver à</option></select>
+        <div className="flex gap-2">
+          <div className="min-w-0 flex-1">
+            <PlaceField label="Départ" value={form.from} text={form.fromText} onChange={(from, fromText) => setForm((f) => ({ ...f, from, fromText }))} />
+            <PlaceField label="Destination" value={form.to} text={form.toText} onChange={(to, toText) => setForm((f) => ({ ...f, to, toText }))} />
+          </div>
+          <button type="button" className="chip h-10 self-center" aria-label="Inverser départ et destination" onClick={() => setForm((f) => ({ from: f.to, to: f.from, fromText: f.toText, toText: f.fromText }))}>⇅</button>
+        </div>
+        <button type="button" className="chip mb-2" onClick={mine}>◉ Partir de ma position</button>
+        <div className="mb-3 flex gap-2">
+          <select className="field !w-32" value={arrive ? "a" : "d"} onChange={(e) => setArrive(e.target.value === "a")} aria-label="Départ ou arrivée"><option value="d">Partir</option><option value="a">Arriver</option></select>
           <input type="datetime-local" className="field" value={when} onChange={(e) => setWhen(e.target.value)} aria-label="Date et heure (vide : maintenant)" />
         </div>
-        <button className="chip w-full justify-center" aria-pressed="true" disabled={busy}>{busy ? "Calcul…" : "Rechercher"}</button>
+        <button className="btn" disabled={busy}>{busy ? "Calcul…" : "Rechercher"}</button>
       </form>
-      {error && <p role="alert" className="mt-2">{error}</p>}
-      {res && <p className="mute mt-2 text-xs">{res.source}</p>}
-      {res?.itineraries.length === 0 && <p className="mt-2">Aucun trajet trouvé avec 4 véhicules au maximum.</p>}
+      {error && <p role="alert" className="mt-3 rounded-xl border border-amber-500/50 bg-amber-400/10 p-3">{error}</p>}
+      {res?.note && <p className="mt-3">{res.note}</p>}
+      {res?.itineraries.length === 0 && <p className="mt-3">Aucun trajet trouvé. Vérifiez que les deux lieux sont desservis par le réseau de la ville choisie.</p>}
       {res?.itineraries.map((it: any, i: number) => (
-        <article key={i} className="mt-2 rounded-xl border p-3" style={{ borderColor: i === chosen ? "var(--accent)" : "var(--edge)" }}>
-          <button className="w-full text-left" onClick={() => draw(it, i)}>
-            <span className="text-xs font-semibold" style={{ color: "var(--accent)" }}>{it.tags.join(" · ")}</span>
-            <span className="block text-lg font-bold">{hm(it.departure)} → {hm(it.arrival)} · {Math.round(it.duration / 60)} min</span>
-            <span className="mute text-xs">{Math.max(0, it.transfers)} correspondance(s) · {Math.round(it.walk / 60)} min de marche (estimée)</span>
-            <span className="mt-1 flex flex-wrap items-center gap-1">{it.legs.map((l: any, n: number) => (l.type === "ride" && l.line !== undefined ? <Badge key={n} line={l.line} /> : <span key={n} className="mute">{l.type === "walk" ? "🚶" : "▸"}</span>))}</span>
+        <article key={i} className="mt-3 rounded-2xl border-2 p-3" style={{ borderColor: i === chosen ? "var(--accent)" : "var(--edge)" }}>
+          <button className="w-full text-left" onClick={() => setChosen(i)} aria-expanded={i === chosen}>
+            <span className="flex items-baseline justify-between gap-2"><b className="text-2xl">{Math.round(it.duration / 60)} min</b><span className="font-semibold">{hm(it.departure)} → {hm(it.arrival)}</span></span>
+            <span className="legbar">{it.legs.map((l: any, n: number) => <span key={n} style={{ flexGrow: Math.max(1, (l.end - l.start) / 60000), background: l.type === "walk" ? "var(--edge)" : lines?.[l.line]?.color, color: l.type === "walk" ? "inherit" : lines?.[l.line]?.text }}>{l.type === "walk" ? "🚶" : lines?.[l.line]?.name}</span>)}</span>
+            <span className="mute block text-xs">{it.tags.join(" · ")}{it.tags.length ? " · " : ""}{Math.max(0, it.transfers)} correspondance(s) · {Math.round(it.walk / 60)} min à pied</span>
           </button>
-          {i === chosen && <ol className="mt-2 space-y-1 text-xs">{it.legs.map((l: any, n: number) => (
-            <li key={n}><b>{hm(l.start)}</b> {l.type === "walk" ? `Marcher ${Math.round((l.end - l.start) / 60000)} min : ${l.from} → ${l.to}` : `${lines?.[l.line]?.name ?? ""} direction ${l.dest} : ${l.from} → ${l.to} (${hm(l.end)})`}
-              {l.stops?.length > 2 && <details className="mute"><summary>{l.stops.length - 1} arrêts</summary>{l.stops.join(" · ")}</details>}</li>
-          ))}</ol>}
+          {i === chosen && <>
+            <ol className="my-3 space-y-2">{it.legs.map((l: any, n: number) => (
+              <li key={n} className="flex gap-2"><b className="w-12 shrink-0 tabular-nums">{hm(l.start)}</b><span>{l.type === "walk" ? `Marcher ${Math.max(1, Math.round((l.end - l.start) / 60000))} min jusqu’à ${l.to}` : `${lines?.[l.line]?.name ?? ""} direction ${l.dest} : de ${l.from} à ${l.to} (${hm(l.end)})`}
+                {l.stops?.length > 2 && <details className="mute text-xs"><summary>{l.stops.length - 1} arrêts</summary>{l.stops.join(" · ")}</details>}</span></li>
+            ))}</ol>
+            <button className="btn" onClick={() => go(it)}>▶ Démarrer et me notifier</button>
+          </>}
           {it.alerts.map((a: string, n: number) => <p key={n} className="mt-1 text-xs">⚠ {a}</p>)}
         </article>
       ))}
@@ -163,7 +189,8 @@ export function Journey() {
 export function Stations() {
   const [term, setTerm] = useState(""), [near, setNear] = useState<any[] | null>(null);
   const places = usePlaces(term);
-  const pick = (p: { lon: number; lat: number; stop?: number }) => { flyTo([p.lon, p.lat], 16); if (p.stop !== undefined) set({ stop: p.stop, selected: null }); };
+  const router = useRouter();
+  const pick = (p: { lon: number; lat: number; stop?: number }) => { if (innerWidth < 768) router.push("/"); flyTo([p.lon, p.lat], 16); if (p.stop !== undefined) set({ stop: p.stop, selected: null }); };
   return (
     <Panel title="Stations et arrêts" sub="Gare, métro, bus, tram, commune">
       <input className="field" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Rechercher…" aria-label="Rechercher une station" />
@@ -179,7 +206,7 @@ export function Favorites() {
   const favLines = useStore((s) => s.favLines), favStops = useStore((s) => s.favStops), lines = useStore((s) => s.meta?.lines);
   const router = useRouter();
   return (
-    <Panel title="Favoris" sub="Enregistrés uniquement dans ce navigateur">
+    <Panel full title="Favoris" sub="Enregistrés uniquement dans ce navigateur">
       {!favLines.length && !favStops.length && <p className="mute">Ajoutez des favoris avec l’étoile ☆ d’une ligne ou d’un arrêt.</p>}
       {favLines.map((id) => { const i = lines?.findIndex((l) => l.id === id) ?? -1; return i < 0 ? null : (
         <div key={id} className="flex"><button className="row" onClick={() => { router.push("/carte"); setTimeout(() => set({ lineFilter: [i] }), 300); }}><Badge line={i} /> Voir sur la carte</button><button onClick={() => toggleFavLine(id)} aria-label="Retirer">✕</button></div>); })}
@@ -191,10 +218,11 @@ export function Favorites() {
 export function Settings() {
   const mapMode = useStore((s) => s.mapMode), theme = useStore((s) => s.theme), meta = useStore((s) => s.meta), rt = useStore((s) => s.realtime);
   return (
-    <Panel title="Réglages" sub="Préférences et état des données">
+    <Panel full title="Réglages" sub="Préférences et état des données">
+      <div className="mb-3"><InstallHelp /></div>
       <div className="md:hidden">
         <label className="mb-2 block">Fond de carte<select className="field" value={mapMode} onChange={(e) => savePrefs({ mapMode: e.target.value as State["mapMode"] })}><option value="3d">3D</option><option value="night">Nuit</option><option value="satellite">Satellite</option><option value="classic">Plan 2D</option><option value="transport">Transport</option></select></label>
-        <div className="mb-2 flex flex-wrap gap-2">{[["/bus", "Bus"], ["/metro", "Métro"], ["/tram", "Tram"], ["/trains", "Trains"], ["/trafic", "Trafic"], ["/about", "À propos"]].map(([h, l]) => <Link key={h} className="chip" href={h}>{l}</Link>)}</div>
+        <div className="mb-2 flex flex-wrap gap-2">{[["/stations", "Arrêts"], ["/bus", "Bus"], ["/metro", "Métro"], ["/rer", "RER"], ["/tram", "Tram"], ["/trains", "Trains"], ["/about", "À propos"]].map(([h, l]) => <Link key={h} className="chip" href={h}>{l}</Link>)}</div>
       </div>
       <label className="block">Thème<select className="field" value={theme} onChange={(e) => savePrefs({ theme: e.target.value as "dark" | "light" })}><option value="dark">Sombre</option><option value="light">Clair</option></select></label>
       <button className="chip my-3" onClick={() => { set({ favLines: [], favStops: [], userPos: null }); savePrefs({}); home(); }}>Effacer favoris et position</button>
@@ -211,7 +239,7 @@ export function Settings() {
 export function About() {
   const credit = useStore((s) => s.city?.credit);
   return (
-    <Panel title="À propos" sub="IDF LIVE 3D — projet indépendant, non affilié">
+    <Panel full title="À propos" sub="IDF LIVE 3D — projet indépendant, non affilié">
       <h2 className="font-semibold">Ce que montrent les véhicules</h2>
       <p>Les sources utilisées ne publient pas de position GPS. Chaque position est <b>calculée</b> : d’après les horaires théoriques : cette version n’a pas de temps réel ni d’alertes trafic. Les mouvements entre deux calculs sont interpolés.</p>
       <h2 className="mt-3 font-semibold">Sources</h2>

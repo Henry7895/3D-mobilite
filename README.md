@@ -38,3 +38,9 @@ La durée des arrêts en station est illustrative.
 ## Non vérifié
 Testé avec un réseau fictif. Les sources réelles de chaque ville, les fonds de carte et les performances
 avec tous les bus sur téléphone restent à vérifier. Les adresses Helsinki et Montréal n'ont pas été confirmées.
+
+## Version 4
+- **Installer l'application** : Réglages → Installer (Android/Chrome), ou Safari → Partager → « Sur l'écran d'accueil » (iPhone).
+- **Suivi** : « Démarrer » (itinéraire) ou « Suivre » (véhicule) crée une notification. « Afficher sur l'écran verrouillé » affiche une carte de lecteur multimédia (elle coupe la musique en cours).
+- Limites : pas de widget ni de Dynamic Island (réservés aux apps natives). Sans serveur d'envoi, la notification peut cesser de se mettre à jour écran verrouillé. Toutes les heures sont les horaires prévus.
+- Villes ajoutées : Lille, Nice, Rennes, Montpellier, Grenoble, Rouen, Brest, Dijon, Angers. Leurs sources n'ont pas été téléchargées pendant le développement (celle de Rouen est la moins sûre). Une ville en échec est ignorée avec un avertissement dans le journal GitHub Actions.

@@ -6,6 +6,12 @@ import type { LL } from "../geo";
 export type MapMode = "3d" | "night" | "satellite" | "classic" | "transport";
 export type LiveVehicle = Vehicle & { nextName: string };
 export interface City { id: string; name: string; country: string; center: LL; zoom: number; tz: string; credit: string }
+export interface Step { at: number; title: string; place: string }
+export interface Live {
+  kind: "vehicle" | "trip"; id: string; start: number; end: number;
+  badge: { name: string; color: string; text: string }; heading: string; steps: Step[];
+  highlight: State["highlight"];
+}
 export interface State {
   meta: { demo: boolean; source: string; generatedAt: string; primConfigured: boolean; lines: Line[] } | null;
   vehicles: LiveVehicle[]; truncated: number; skew: number; lastUpdate: number | null; fetchError: string | null;
@@ -18,6 +24,7 @@ export interface State {
   city: City | null; cities: City[]; bus: "loading" | "ok" | "failed";
   selected: string | null; follow: boolean; stop: number | null; userPos: LL | null;
   highlight: { shapes: LL[][]; color: string[]; stops: LL[] } | null;
+  live: Live | null; lockCard: boolean; canInstall: boolean;
   favLines: string[]; favStops: { i: number; name: string }[];
 }
 let state: State = {
@@ -25,6 +32,7 @@ let state: State = {
   alerts: [], alertsError: null, alertsAt: null, modes: [...MODES], lineFilter: [], operator: "", destination: "", troubledOnly: false,
   zone: null, station: null, theme: "dark", mapMode: "night", basemapOk: true,
   city: null, cities: [], bus: "loading", selected: null, follow: false, stop: null, userPos: null, highlight: null, favLines: [], favStops: [],
+  live: null, lockCard: false, canInstall: false,
 };
 const subs = new Set<() => void>();
 export const get = () => state;

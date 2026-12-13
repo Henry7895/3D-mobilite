@@ -6,7 +6,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { BASE, api, get, set, subscribe, type LiveVehicle, type State } from "@/lib/client/store";
 import { makeFilter, inZone, troubledLines } from "@/lib/client/filters";
 import { loadStyle } from "@/lib/client/style";
-import { vehicleLayer, type Placed } from "@/lib/client/models";
+import { vehicleLayer, scaleFor, SPEC, type Placed } from "@/lib/client/models";
 import { along, cumulate, type LL } from "@/lib/geo";
 
 // sur téléphone on démarre au niveau des rues, comme dans une application de suivi
@@ -21,6 +21,7 @@ export const camera = (a: "left" | "right" | "top" | "tilt" | "in" | "out" | "no
   if (a === "left" || a === "right") m.easeTo({ bearing: m.getBearing() + (a === "left" ? -45 : 45) });
   else m.easeTo({ pitch: a === "top" ? 0 : 70 });
 };
+export const mapCenter = (): LL | null => { const c = mapRef?.getCenter(); return c ? [c.lng, c.lat] : null; };
 export const fit = (pts: LL[]) => {
   if (!mapRef || !pts.length) return;
   const b = pts.reduce((x, p) => x.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
@@ -84,7 +85,7 @@ export default function MapView() {
       const clock = performance.now();
       if (prev && prev.pattern === v.pattern && clock - prev.t < 1000 && Math.abs(d - prev.d) < 300) d = prev.d + (d - prev.d) * (1 - Math.exp(-(clock - prev.t) / 250));
       shown.set(v.id, { d, pattern: v.pattern, t: clock });
-      return { ...along(pat.shape, pat.cum, d), stopped };
+      return { ...along(pat.shape, pat.cum, d), stopped, d, pat };
     }
 
     function frame() {
@@ -108,7 +109,17 @@ export default function MapView() {
         placedIds.push(v);
         const l = lines[v.line];
         if (dots) features.push(point(at.p, { id: v.id, color: l.color, text: l.text, name: l.name, img: `pill|${l.color}|${l.text}|${at.stopped ? "❚❚ " : ""}${l.name}`, sel: selected ? 1 : 0 }));
-        if (close && bounds.contains(at.p)) placed.push({ mode: l.mode, lng: at.p[0], lat: at.p[1], bearing: at.bearing, color: l.color, selected });
+        if (close && bounds.contains(at.p)) {
+          // chaque voiture est posée sur le tracé, orientée selon sa propre portion de voie
+          const spec = SPEC[l.mode], scale = scaleFor(zoom) * (selected ? 1.15 : 1), step = (spec.l + 0.5) * scale, half = step / 2;
+          const first = Math.min(at.pat.cum[at.pat.cum.length - 1], Math.max(at.d, step * (spec.cars - 1)));
+          for (let c = 0; c < spec.cars; c++) {
+            const d = first - c * step, a = along(at.pat.shape, at.pat.cum, d - half).p, b = along(at.pat.shape, at.pat.cum, d + half).p;
+            const k = Math.cos((a[1] * Math.PI) / 180);
+            placed.push({ mode: l.mode, lng: (a[0] + b[0]) / 2, lat: (a[1] + b[1]) / 2, bearing: a[0] === b[0] && a[1] === b[1] ? at.bearing : (Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) * 180) / Math.PI,
+              color: l.color, selected, head: c === 0 || c === spec.cars - 1, flip: spec.cars > 1 && c === spec.cars - 1 });
+          }
+        }
         if (selected && s.follow && !map.isMoving()) map.jumpTo({ center: at.p, zoom: Math.max(map.getZoom(), 15) });
       }
       if (dots) { lastDots = t; (map.getSource("veh") as GeoJSONSource)?.setData(fc(features)); }
@@ -148,8 +159,8 @@ export default function MapView() {
       if (!ready) return;
       const src = (id: string) => map.getSource(id) as GeoJSONSource;
       if (network) { src("net").setData(network.lines); src("stations").setData(network.stations); }
-      src("hl").setData(fc((s.highlight?.shapes ?? []).map((c, i) => line(c, { color: s.highlight!.color[i] ?? "#38bdf8" }))));
-      src("hlstops").setData(fc((s.highlight?.stops ?? []).map((p) => point(p))));
+      src("hl").setData(fc(((s.highlight ?? s.live?.highlight)?.shapes ?? []).map((c, i) => line(c, { color: (s.highlight ?? s.live!.highlight)!.color[i] ?? "#38bdf8" }))));
+      src("hlstops").setData(fc(((s.highlight ?? s.live?.highlight)?.stops ?? []).map((p) => point(p))));
       src("zone").setData(fc((s.zone?.ring ?? []).map((r) => line(r))));
       const only = s.lineFilter.length ? s.lineFilter : s.station?.lines;
       const clauses: any[] = ["all", ["in", ["get", "mode"], ["literal", s.modes]]];
@@ -187,7 +198,7 @@ export default function MapView() {
     }
 
     let debounce: ReturnType<typeof setTimeout>;
-    map.on("moveend", (e) => { if (!(e as any).originalEvent && get().follow) return; clearTimeout(debounce); debounce = setTimeout(() => { refresh(); busStops(); }, 500); });
+    map.on("moveend", (e) => { if (!(e as any).originalEvent && get().follow) return; clearTimeout(debounce); debounce = setTimeout(() => { refresh(); busStops(); window.dispatchEvent(new Event("idf-move")); }, 500); });
     map.on("dragstart", () => { if (get().follow) set({ follow: false }); });
     map.on("click", (e) => {
       if (!ready) return;
@@ -221,7 +232,7 @@ export default function MapView() {
         if (s.selected && !s.follow) set({ follow: true });
       }
       if (s.mapMode !== p.mapMode || s.theme !== p.theme) applyStyle();
-      if (s.highlight !== p.highlight || s.zone !== p.zone || s.lineFilter !== p.lineFilter || s.station !== p.station || s.modes !== p.modes || s.alerts !== p.alerts || s.operator !== p.operator || s.troubledOnly !== p.troubledOnly || s.destination !== p.destination || s.meta !== p.meta) paintData(s);
+      if (s.highlight !== p.highlight || s.zone !== p.zone || s.lineFilter !== p.lineFilter || s.station !== p.station || s.modes !== p.modes || s.alerts !== p.alerts || s.operator !== p.operator || s.troubledOnly !== p.troubledOnly || s.destination !== p.destination || s.meta !== p.meta || s.live !== p.live) paintData(s);
       if (s.modes !== p.modes) refresh();
       if (s.userPos !== p.userPos && s.userPos) {
         const dot = document.createElement("div"); dot.className = "user-dot"; dot.setAttribute("aria-label", "Votre position");
@@ -243,7 +254,7 @@ export default function MapView() {
     window.addEventListener("idf-bus", resume);
     let step = 0;
     const dash = setInterval(() => {
-      if (!ready || !get().highlight) return;
+      if (!ready || !(get().highlight || get().live?.highlight)) return;
       step = (step + 1) % 7;
       const seqs = [[0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.5, 4, 0.5], [3, 4, 0]];
       map.setPaintProperty("hl-dash", "line-dasharray", seqs[step]);

@@ -3,7 +3,7 @@ export function meters(a, b) {
   return Math.hypot((b[0] - a[0]) * 111320 * k, (b[1] - a[1]) * 110540);
 }
 /** Douglas-Peucker, tolérance en mètres */
-export function simplify(pts, tol = 6) {
+export function simplify(pts, tol = 2.5) {
   if (pts.length < 3) return pts;
   const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
   const stack = [[0, pts.length - 1]];
