@@ -12,6 +12,8 @@ for (const c of cities) {
   const dir = `data/real/${c.id}`;
   try {
     run(["scripts/prepare-data.mjs"], { CITY: c.id, OUT_DIR: dir });
+    try { run(["scripts/check-times.mjs", `${dir}/gtfs.zip`, `${dir}/network.json`]); }
+    catch { console.log(`::warning::${c.name} : des horaires compilés diffèrent du fichier officiel (voir le journal)`); }
     run(["scripts/split-data.mjs", dir, `public/data/${c.id}`]);
     const { url, ...info } = c; ok.push(info);
   } catch { console.log(`::warning::${c.name} : préparation impossible, ville ignorée`); }

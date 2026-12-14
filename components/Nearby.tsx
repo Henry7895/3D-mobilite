@@ -9,9 +9,11 @@ const SHORT: Partial<Record<Mode, string>> = { transilien: "Train", tram: "Tram"
 const wait = (t: number) => { const m = Math.round((t - Date.now()) / 60000); return m < 1 ? "à l’approche" : m < 60 ? `${m} min` : hm(t); };
 
 export default function Nearby() {
-  const modes = useStore((s) => s.modes), lines = useStore((s) => s.meta?.lines), userPos = useStore((s) => s.userPos), bus = useStore((s) => s.bus);
+  const modes = useStore((s) => s.modes), lines = useStore((s) => s.meta?.lines), userPos = useStore((s) => s.userPos), alerts = useStore((s) => s.alerts), bus = useStore((s) => s.bus);
   const hidden = useStore((s) => s.selected !== null || s.stop !== null);
   const [open, setOpen] = useState(false), [stops, setStops] = useState<any[] | null>(null);
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 10_000); return () => clearInterval(t); }, []);
   const load = useCallback(async () => {
     const at = get().userPos ?? (await import("./MapView")).mapCenter() ?? get().city?.center;
     if (!at || document.hidden) return;
@@ -27,11 +29,13 @@ export default function Nearby() {
   if (hidden || !lines) return null;
   const all = modes.length === MODES.length;
   const shown = (stops ?? []).map((s) => {
-    const rows = new Map<string, { line: number; dest: string; times: number[] }>();
+    const rows = new Map<string, { line: number; dest: string; times: number[]; status?: string }>();
     for (const d of s.departures) {
-      if (!modes.includes(lines[d.line].mode)) continue;
+      if (!modes.includes(lines[d.line].mode) || d.cancelled || d.time < Date.now() - 30_000) continue;
       const key = d.line + d.dest;
       (rows.get(key) ?? rows.set(key, { line: d.line, dest: d.dest, times: [] }).get(key)!).times.push(d.time);
+      const row = rows.get(key)!;
+      if (d.src === "rt") row.status ??= d.aimed && d.time - d.aimed >= 60_000 ? `+${Math.round((d.time - d.aimed) / 60000)} min` : "en direct";
     }
     return { ...s, rows: [...rows.values()] };
   }).filter((s) => s.rows.length);
@@ -54,7 +58,7 @@ export default function Nearby() {
             {s.rows.slice(0, open ? 6 : 2).map((r: any) => (
               <button key={r.line + r.dest} className="row" onClick={() => set({ stop: s.i, selected: null })}>
                 <Badge line={r.line} />
-                <span className="min-w-0 flex-1 truncate text-sm">{r.dest}</span>
+                <span className="min-w-0 flex-1 truncate text-sm">{r.dest}{alerts.some((a) => a.severity !== "info" && a.lineIds.includes(lines[r.line].id)) && <small className="block text-orange-500">⚠ Ligne perturbée</small>}{r.status && <small className={`block ${r.status === "en direct" ? "text-emerald-600" : "font-bold text-orange-500"}`}>● {r.status}</small>}</span>
                 <span className="text-right leading-tight"><b className="block text-base tabular-nums">{wait(r.times[0])}</b>{r.times[1] && <small className="mute">puis {wait(r.times[1])}</small>}</span>
               </button>
             ))}

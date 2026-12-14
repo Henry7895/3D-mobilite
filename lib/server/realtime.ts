@@ -1,7 +1,7 @@
 // Prochains passages PRIM (SIRI Lite) -> positions ESTIMÉES. Aucun GPS n'est disponible.
 import type { Store } from "./store";
 import type { Vehicle } from "../types";
-import { prim } from "./prim";
+import { prim, proxy } from "./prim";
 
 type Val = { value?: string } | undefined;
 export interface Call { StopPointRef?: Val; ExpectedArrivalTime?: string; ExpectedDepartureTime?: string; AimedArrivalTime?: string; AimedDepartureTime?: string; DepartureStatus?: string; ArrivalStatus?: string }
@@ -78,6 +78,8 @@ export function place(s: Store, j: Journey, now: number, updated: number): Vehic
 let memo: { key: number; journeys: Journey[] } | null = null;
 export async function realtimeJourneys(s: Store) {
   if (s.meta.demo) return { journeys: [] as Journey[], fetchedAt: null, error: "Mode démonstration : temps réel désactivé" };
+  // flux régional trop lourd pour un téléphone : avec le relais, seuls les passages par arrêt sont en direct
+  if (proxy()) return { journeys: [] as Journey[], fetchedAt: null, error: "Positions d’après les horaires ; retards affichés aux arrêts" };
   const r = await prim<unknown>("/estimated-timetable?LineRef=ALL", {
     ttl: Math.max(60, Number(process.env.PRIM_ET_TTL_SECONDS) || 90),
     daily: Number(process.env.PRIM_ET_DAILY_LIMIT) || 1000, quota: "estimated-timetable",

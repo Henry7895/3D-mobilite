@@ -62,3 +62,25 @@ test("un véhicule s'arrête en station avant de repartir", async () => {
   const stopped = scheduledVehicles(s, Date.now(), () => true).flatMap((v) => v.k.filter((_, i) => i % 2 === 1 && v.k[i] === v.k[i + 2]));
   assert.ok(stopped.length > 0);
 });
+
+test("horaires : départ officiel conservé, arrêt sans heure gardé, contrôle sans écart", () => {
+  const dir = "data/test-times"; fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(`${dir}/g`, { recursive: true });
+  const files: Record<string, string> = {
+    "agency.txt": "agency_id,agency_name\na,A",
+    "routes.txt": "route_id,agency_id,route_short_name,route_long_name,route_type\nr,a,1,Un,3",
+    "stops.txt": "stop_id,stop_name,stop_lat,stop_lon\n" + [0, 1, 2, 3, 4].map((i) => `s${i},S${i},48.85,${2.3 + i * (i === 2 ? 0.0001 : 0.01)}`).join("\n"),
+    "calendar.txt": "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nx,1,1,1,1,1,1,1,20200101,20991231",
+    "trips.txt": "route_id,service_id,trip_id\nr,x,t",
+    "stop_times.txt": "trip_id,arrival_time,departure_time,stop_id,stop_sequence\nt,23:58:00,24:00:00,s0,1\nt,24:02:00,24:03:00,s1,2\nt,,,s2,3\nt,24:09:00,24:09:00,s3,4\nt,24:12:00,24:14:00,s4,5",
+  };
+  for (const [n, text] of Object.entries(files)) fs.writeFileSync(`${dir}/g/${n}`, text);
+  execFileSync("python3", ["-c", `import zipfile,os;z=zipfile.ZipFile("${dir}/g.zip","w");[z.write("${dir}/g/"+f,f) for f in os.listdir("${dir}/g")]`]);
+  execFileSync("node", ["scripts/prepare-data.mjs", `${dir}/g.zip`], { env: { ...process.env, OUT_DIR: dir } });
+  const n = JSON.parse(fs.readFileSync(`${dir}/network.json`, "utf8"));
+  const [, , start, f] = n.trips, times = n.profiles[f].map((o: number) => start + o);
+  assert.equal(times.length, 5);
+  assert.deepEqual([times[0], times[1], times[3], times[4]], [86400, 86580, 86940, 87120]);
+  assert.ok(times[2] > times[1] && times[2] < times[3]);
+  assert.match(execFileSync("node", ["scripts/check-times.mjs", `${dir}/g.zip`, `${dir}/network.json`]).toString(), /1 courses relues, 0 écart/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

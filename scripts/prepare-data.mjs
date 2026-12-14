@@ -118,8 +118,9 @@ const sec = (t) => { const [h, m, s] = t.split(":"); return +h * 3600 + +m * 60 
 await each("stop_times.txt", (g) => {
   const trip = trips.get(g("trip_id"));
   const stop = stopIdx.get(g("stop_id"));
-  const time = g("arrival_time") || g("departure_time");
-  if (trip && stop !== undefined && time) trip.st.push(+g("stop_sequence"), stop, sec(time));
+  // heure de DÉPART (celle des tableaux d'affichage) ; l'arrivée sert au terminus
+  const dep = g("departure_time") || g("arrival_time"), arr = g("arrival_time") || dep;
+  if (trip && stop !== undefined) trip.st.push(+g("stop_sequence"), stop, dep ? sec(dep) : NaN, arr ? sec(arr) : NaN);
 });
 
 const shapes = new Map();
@@ -138,10 +139,15 @@ console.log("Construction des parcours…");
 const patterns = [], patternIdx = new Map(), profiles = [], profileIdx = new Map(), flat = [];
 for (const [tripId, trip] of trips) {
   const rows = [];
-  for (let i = 0; i < trip.st.length; i += 3) rows.push([trip.st[i], trip.st[i + 1], trip.st[i + 2]]);
+  for (let i = 0; i < trip.st.length; i += 4) rows.push([trip.st[i], trip.st[i + 1], trip.st[i + 2], trip.st[i + 3]]);
   trip.st = null;
   if (rows.length < 2) continue;
   rows.sort((a, b) => a[0] - b[0]);
+  // sans heure au début ou à la fin, la course ne peut pas être calée
+  while (rows.length && Number.isNaN(rows[0][2])) rows.shift();
+  while (rows.length && Number.isNaN(rows.at(-1)[2])) rows.pop();
+  if (rows.length < 2) continue;
+  rows.at(-1)[2] = rows.at(-1)[3];
   const ids = rows.map((r) => r[1]);
   const key = trip.line + "|" + ids.join(",");
   let p = patternIdx.get(key);
@@ -159,15 +165,23 @@ for (const [tripId, trip] of trips) {
   }
   const start = rows[0][2];
   const offs = rows.map((r) => r[2] - start);
+  const d = patterns[p].dist;
+  // arrêts sans heure dans le fichier (autorisé par le GTFS) : répartis selon la distance, jamais supprimés
+  for (let i = 1; i < offs.length; i++) {
+    if (!Number.isNaN(offs[i])) continue;
+    let j = i; while (Number.isNaN(offs[j])) j++;
+    const a = i - 1, span = d[j] - d[a];
+    for (let k = i; k < j; k++) offs[k] = offs[a] + Math.round((offs[j] - offs[a]) * (span ? (d[k] - d[a]) / span : (k - a) / (j - a)));
+    i = j;
+  }
   // Les horaires sont souvent arrondis à la minute : on répartit les heures égales selon la distance,
   // sinon les véhicules sautent d'un arrêt à l'autre puis restent immobiles.
-  const d = patterns[p].dist;
   for (let i = 0; i < offs.length - 1; ) {
     let j = i + 1;
     while (j < offs.length && offs[j] === offs[i]) j++;
     const next = j < offs.length ? offs[j] : offs[i] + 60;
     const span = (j < offs.length ? d[j] : d[j - 1]) - d[i];
-    for (let k = i + 1; k < j; k++) offs[k] = offs[i] + Math.round(span ? ((next - offs[i]) * (d[k] - d[i])) / span : 0);
+    for (let k = i + 1; k < j; k++) offs[k] = offs[i] + Math.min(59, Math.round(span ? ((next - offs[i]) * (d[k] - d[i])) / span : 0)); // reste dans la minute officielle
     i = j;
   }
   const ok = offs.join(",");

@@ -1,13 +1,15 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useStore, hm } from "@/lib/client/store";
-import { view, stopLive, lockOn, lockOff, askPermission } from "@/lib/client/live";
+import { view, stopLive, lockOn, lockOff, askPermission, liveAlert } from "@/lib/client/live";
 
 export default function LiveCard() {
   const live = useStore((s) => s.live), lock = useStore((s) => s.lockCard);
   const [open, setOpen] = useState(false), [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(t); }, []);
+  useStore((s) => s.alerts);
   if (!live) return null;
+  const alert = liveAlert(live);
   const v = view(live);
   const perm = typeof Notification === "undefined" ? "unsupported" : Notification.permission;
   const strip = live.steps.slice(Math.max(0, v.index - 1), v.index + 3);
@@ -19,6 +21,8 @@ export default function LiveCard() {
         <b className="shrink-0 text-xl tabular-nums">{v.wait}</b>
       </button>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/15"><div className="h-full rounded-full" style={{ width: `${v.progress * 100}%`, background: live.badge.color }} /></div>
+      {live.status && <p className={`mt-1 text-xs font-bold ${live.status === "à l’heure" ? "text-emerald-400" : "text-orange-400"}`}>● Temps réel : {live.status}</p>}
+      {alert && <p className="mt-1 text-xs text-orange-300">⚠ {alert.title}</p>}
       {open && <>
         <ol className="timeline" style={{ ["--c" as string]: live.badge.color }}>
           {strip.map((s, n) => <li key={n} className={s === v.step ? "now" : ""}><i /><span>{s.place}</span><b>{hm(s.at)}</b></li>)}
@@ -30,7 +34,7 @@ export default function LiveCard() {
         </div>
         <p className="mt-2 text-[11px] opacity-60">
           {perm === "denied" ? "Notifications refusées : réactivez-les dans les réglages du navigateur. " : perm === "unsupported" ? "Notifications indisponibles ici (sur iPhone : installez d’abord l’app). " : ""}
-          Heures prévues. La carte d’écran verrouillé coupe votre musique.
+          {live.status ? "" : "Heures prévues. "}La carte d’écran verrouillé coupe votre musique.
         </p>
       </>}
     </section>

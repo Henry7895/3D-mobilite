@@ -7,7 +7,7 @@ import { meters, slice, type LL } from "../geo";
 const SPEED = 1.2, DETOUR = 1.3;
 export const walkSec = (m: number) => Math.round((m * DETOUR) / SPEED);
 
-export interface Leg { type: "walk" | "ride"; from: string; to: string; start: number; end: number; line?: number; dest?: string; stops?: string[]; times?: number[]; geometry: LL[] }
+export interface Leg { type: "walk" | "ride"; from: string; to: string; start: number; end: number; line?: number; dest?: string; stops?: string[]; times?: number[]; fromStop?: number; geometry: LL[] }
 export interface Itinerary { departure: number; arrival: number; duration: number; transfers: number; walk: number; legs: Leg[]; tags: string[] }
 
 type Label = { t: number; from: number; pattern?: number; trip?: number; board?: number; alight?: number };
@@ -96,6 +96,7 @@ function build(s: Store, rounds: Map<number, Label>[], hit: { round: number; sto
       type: "ride", line: pat.line, dest: pat.head, from: s.stops[l.from].name, to: s.stops[stop].name,
       start: ep(start + off[l.board!]), end: ep(start + off[l.alight!]),
       stops: pat.stops.slice(l.board!, l.alight! + 1).map((i) => s.stops[i].name),
+      fromStop: pat.stops[l.board!],
       times: pat.stops.slice(l.board!, l.alight! + 1).map((_, n) => ep(start + off[l.board! + n])),
       geometry: slice(pat.shape, cum, pat.dist[l.board!], pat.dist[l.alight!]),
     });
@@ -116,11 +117,14 @@ function build(s: Store, rounds: Map<number, Label>[], hit: { round: number; sto
 }
 
 export function planDeparture(s: Store, origin: LL, dest: LL, when: number, wide = 1): Itinerary[] {
-  const p = paris(when), epoch0 = Math.floor(when / 1000) * 1000 - p.sec * 1000;
+  const p = paris(when), midnight = Math.floor(when / 1000) * 1000 - p.sec * 1000;
+  const days = [{ day: p, sec: p.sec, epoch0: midnight }];
+  // avant 5 h, les trains et bus « de la veille » roulent encore (heures 24:00 et plus dans le GTFS)
+  if (p.sec < 5 * 3600) days.push({ day: paris(when - 86_400_000), sec: p.sec + 86400, epoch0: midnight - 86_400_000 });
   const out: Itinerary[] = [];
-  for (const [radius, foot, shift] of [[900, true, 0], [500, false, 0], [900, true, 600]] as const) {
-    const depart = p.sec + shift;
-    const { rounds, found } = search(s, origin, dest, depart, p, radius * wide, foot);
+  for (const { day, sec, epoch0 } of days) for (const [radius, foot, shift] of [[900, true, 0], [500, false, 0], [900, true, 600]] as const) {
+    const depart = sec + shift;
+    const { rounds, found } = search(s, origin, dest, depart, day, radius * wide, foot);
     for (const hit of found) out.push(build(s, rounds, hit, origin, dest, depart, epoch0));
   }
   return out;

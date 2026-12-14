@@ -101,6 +101,7 @@ export default function MapView() {
       const now = Date.now() + s.skew, ok = makeFilter(), bounds = map.getBounds();
       const placed: Placed[] = [], features: GeoJSON.Feature[] = [];
       placedIds = [];
+      const troubled = new Set(get().alerts.filter((a) => a.severity !== "info").flatMap((a) => a.lineIds));
       for (const v of s.vehicles) {
         if (!ok(v)) continue;
         const selected = v.id === s.selected;
@@ -108,7 +109,7 @@ export default function MapView() {
         if (!at || !inZone(at.p)) continue;
         placedIds.push(v);
         const l = lines[v.line];
-        if (dots) features.push(point(at.p, { id: v.id, color: l.color, text: l.text, name: l.name, img: `pill|${l.color}|${l.text}|${at.stopped ? "❚❚ " : ""}${l.name}`, sel: selected ? 1 : 0 }));
+        if (dots) features.push(point(at.p, { id: v.id, color: l.color, text: l.text, name: l.name, img: `pill|${l.color}|${l.text}|${troubled.has(l.id) ? "⚠ " : ""}${at.stopped ? "❚❚ " : ""}${l.name}`, sel: selected ? 1 : 0 }));
         if (close && bounds.contains(at.p)) {
           // chaque voiture est posée sur le tracé, orientée selon sa propre portion de voie
           const spec = SPEC[l.mode], scale = scaleFor(zoom) * (selected ? 1.15 : 1), step = (spec.l + 0.5) * scale, half = step / 2;

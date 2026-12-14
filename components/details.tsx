@@ -93,15 +93,19 @@ export function VehicleDetails() {
   );
 }
 
-const wait = (t: number) => { const m = Math.round((t - Date.now()) / 60000); return m < 1 ? "à l’approche" : m < 60 ? `${m} min` : hm(t); };
+const wait = (t?: number) => { if (!t) return "Supprimé"; const m = Math.round((t - Date.now()) / 60000); return m < 1 ? "à l’approche" : m < 60 ? `${m} min` : hm(t); };
 /** Regroupe les passages par ligne et destination */
-function board(list: { line: number; dest: string; time: number }[]) {
-  const groups = new Map<string, { line: number; dest: string; times: number[] }>();
+function board(list: any[]) {
+  const groups = new Map<string, { line: number; dest: string; times: number[]; status?: string }>();
   for (const d of list) {
+    if (d.time < Date.now() - 30_000) continue;
     const key = d.line + "|" + d.dest;
-    (groups.get(key) ?? groups.set(key, { line: d.line, dest: d.dest, times: [] }).get(key)!).times.push(d.time);
+    (groups.get(key) ?? groups.set(key, { line: d.line, dest: d.dest, times: [] }).get(key)!).times.push(d.cancelled ? 0 : d.time);
+    const g = groups.get(key)!;
+    if (d.src === "rt") g.status ??= d.cancelled ? "Un passage supprimé" : d.aimed && d.time - d.aimed >= 60_000 ? `Retard ${Math.round((d.time - d.aimed) / 60000)} min` : "Temps réel : à l’heure";
   }
-  return [...groups.values()];
+  for (const g of groups.values()) g.times = g.times.filter(Boolean);
+  return [...groups.values()].filter((g) => g.times.length || g.status);
 }
 
 export function StopDetails() {
@@ -111,6 +115,8 @@ export function StopDetails() {
   const demo = useStore((s) => s.meta?.demo);
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 10_000); return () => clearInterval(t); }, []);
   const fav = useStore((s) => s.favStops.some((x) => x.i === s.stop));
   useEffect(() => {
     setData(null); setError("");
@@ -141,14 +147,15 @@ export function StopDetails() {
             <span className="min-w-0 flex-1">
               {n === 0 && <small className="block truncate uppercase">{lines[g.line].name} → {g.dest}</small>}
               {n === 0 ? <b className="text-2xl leading-tight">{wait(g.times[0])}</b> : <span className="block truncate">{g.dest}</span>}
+              {g.status && <small className="block font-bold">● {g.status}</small>}
             </span>
             <span className="text-right">
               {n > 0 && <b className="block tabular-nums">{wait(g.times[0])}</b>}
-              {g.times.length > 1 && <small className={n ? "mute" : ""}>puis {g.times.slice(1, 3).map(wait).join(", ")}</small>}
+              {g.times.length > 1 && <small className={n ? "mute" : ""}>puis {g.times.slice(1, 3).map((t) => wait(t)).join(", ")}</small>}
             </span>
           </div>
         ))}
-        <p className="mute text-xs">{demo ? "Démonstration fictive" : "Horaires théoriques, sans temps réel"}</p>
+        <p className="mute text-xs">{demo ? "Démonstration fictive" : data.departures.some((d: any) => d.src === "rt") ? "Les passages marqués ● sont en temps réel, les autres sont prévus" : "Horaires prévus : les retards ne sont pas inclus"}</p>
         {data.realtimeError && <p className="mute text-xs">Temps réel : {data.realtimeError}</p>}
         {data.transfers.length > 0 && <><h3 className="mt-3 font-semibold">Correspondances à moins de 250 m</h3><div className="flex flex-wrap gap-1">{data.transfers.map((l: number) => <Badge key={l} line={l} />)}</div></>}
         <h3 className="mt-3 font-semibold">Perturbations</h3>

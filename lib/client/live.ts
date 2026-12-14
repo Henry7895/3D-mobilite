@@ -1,6 +1,6 @@
 // Suivi en direct : notification, carte « écran verrouillé » et pastille sur l'icône.
 // Tout repose sur des heures absolues : aucun GPS, uniquement les horaires.
-import { api, get, set, hm, type Live, type Step } from "./store";
+import { api, get, set, hm, PRIM, type Live, type Step } from "./store";
 
 export function view(live: Live, now = Date.now()) {
   const i = live.steps.findIndex((s) => s.at > now - 20_000);
@@ -21,11 +21,31 @@ export async function askPermission() {
 let timer: ReturnType<typeof setInterval> | undefined, last = "", lastStep = -1;
 const TAG = "idf-live";
 
-async function push(live: Live) {
+export const liveAlert = (live: Live) => get().alerts.find((a) => a.severity !== "info" && a.lineIds.some((l) => live.lines.includes(l)));
+
+/** Cale les heures sur le temps réel de l'arrêt suivant, seulement si la course est identifiée sans ambiguïté. */
+let asked = 0;
+async function sync(live: Live) {
+  if (!PRIM || Date.now() - asked < 30_000) return live;
+  asked = Date.now();
+  const v = view(live), step = v.step;
+  if (v.done || step.stop === undefined || !step.aimed) return live;
+  const d = (await api<any>(`/api/stop?id=${step.stop}`).catch(() => null))?.departures.find((x: any) => x.src === "rt" && x.line === step.line && x.aimed && Math.abs(x.aimed - step.aimed!) < 90_000);
+  if (!d || get().live !== live) return get().live ?? live;
+  const shift = d.time - step.at, late = Math.round((d.time - d.aimed) / 60000);
+  const next: Live = { ...live, end: live.end + shift, status: d.cancelled ? "SUPPRIMÉ" : late > 0 ? `retard ${late} min` : "à l’heure",
+    steps: live.steps.map((s, n) => (n < v.index ? s : { ...s, at: s.at + shift })) };
+  set({ live: next });
+  return next;
+}
+
+async function push(current: Live) {
+  const live = await sync(current);
+  if (get().live !== live) return;
   const v = view(live);
   const title = `${live.badge.name} · ${v.done ? "Arrivée" : v.wait}`;
   const after = live.steps[v.index + 1];
-  const body = `${v.step.title} ${v.step.place} (${hm(v.step.at)})${after && !v.done ? `\nPuis : ${after.place} à ${hm(after.at)}` : ""}\n${live.heading} · fin ${hm(live.end)} · horaires prévus`;
+  const body = `${v.step.title} ${v.step.place} (${hm(v.step.at)})${after && !v.done ? `\nPuis : ${after.place} à ${hm(after.at)}` : ""}\n${live.heading} · fin ${hm(live.end)} · ${live.status ?? "horaires prévus"}${liveAlert(live) ? `\\n⚠ ${liveAlert(live)!.title}` : ""}`;
   lockScreen(live, v);
   try { if (v.done) await (navigator as any).clearAppBadge?.(); else await (navigator as any).setAppBadge?.(v.min); } catch { /* non pris en charge */ }
   if (title + body !== last && "Notification" in window && Notification.permission === "granted") {
@@ -44,7 +64,7 @@ export async function startLive(live: Live) {
   stopLive();
   set({ live });
   await granted;
-  last = ""; lastStep = -1;
+  last = ""; lastStep = -1; asked = 0;
   await push(live);
   timer = setInterval(() => { const l = get().live; if (l) push(l); }, 10_000);
 }
@@ -59,14 +79,14 @@ export function stopLive() {
 
 export async function followVehicle(id: string) {
   const permission = askPermission();
-  const t = await api<{ line: number; dest: string; stops: { name: string; time: number }[] }>(`/api/track?id=${id}`).catch(() => null);
+  const t = await api<{ line: number; dest: string; stops: { i: number; name: string; time: number }[]; index: number }>(`/api/track?id=${id}`).catch(() => null);
   await permission;
-  const line = t && get().meta?.lines[t.line];
+  const line = t && get().meta?.lines[t.index];
   if (!t || !line) return;
   await startLive({
     kind: "vehicle", id, start: t.stops[0].time, end: t.stops[t.stops.length - 1].time,
     badge: { name: line.name, color: line.color, text: line.text }, heading: `→ ${t.dest}`,
-    steps: t.stops.map((s) => ({ at: s.time, title: "Prochain arrêt :", place: s.name })), highlight: null,
+    steps: t.stops.map((s) => ({ at: s.time, title: "Prochain arrêt :", place: s.name, stop: s.i, line: t.index, aimed: s.time })), highlight: null, lines: [line.id],
   });
 }
 
@@ -76,7 +96,7 @@ export function followTrip(it: any) {
     if (l.type === "walk") steps.push({ at: l.end, title: "Marchez jusqu’à", place: l.to });
     else {
       const name = lines[l.line]?.name ?? "";
-      steps.push({ at: l.start, title: `Montez dans ${name} direction ${l.dest} à`, place: l.from });
+      steps.push({ at: l.start, title: `Montez dans ${name} direction ${l.dest} à`, place: l.from, stop: l.fromStop, line: l.line, aimed: l.start });
       (l.stops ?? []).slice(1).forEach((s: string, n: number, all: string[]) =>
         steps.push({ at: l.times?.[n + 1] ?? l.end, title: n === all.length - 1 ? "Descendez à" : `${all.length - n - 1} arrêt(s) avant de descendre :`, place: s }));
     }
@@ -87,6 +107,7 @@ export function followTrip(it: any) {
   return startLive({
     kind: "trip", id: `trip:${it.departure}`, start: it.departure, end: it.arrival,
     badge: { name: badge.name, color: badge.color, text: badge.text }, heading: `Arrivée ${hm(it.arrival)}`, steps,
+    lines: it.legs.filter((l: any) => l.type === "ride").map((l: any) => lines[l.line]?.id),
     highlight: { shapes: drawn.map((l: any) => l.geometry), color: drawn.map((l: any) => (l.type === "walk" ? "#64748b" : lines[l.line]?.color)), stops: drawn.map((l: any) => l.geometry[0]) },
   });
 }

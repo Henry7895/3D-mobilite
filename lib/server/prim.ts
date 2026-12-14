@@ -3,7 +3,9 @@ import { count, log } from "./log";
 import { paris } from "./time";
 
 const BASE = "https://prim.iledefrance-mobilites.fr/marketplace";
-export const hasKey = () => Boolean(process.env.PRIM_API_KEY);
+/** Version GitHub : la clé reste dans un relais personnel (relais/prim.js), jamais dans le site. */
+export const proxy = () => ((globalThis as { primProxy?: string }).primProxy ?? "").replace(/\/$/, "");
+export const hasKey = () => Boolean(proxy() || process.env.PRIM_API_KEY);
 
 interface Entry { data?: unknown; at: number; retryAt: number; fails: number; error: string | null; pending?: Promise<void>; day: number; used: number }
 const g = globalThis as unknown as { __prim?: Map<string, Entry> };
@@ -28,7 +30,7 @@ export async function prim<T>(path: string, opts: { ttl: number; daily: number; 
       q.used++; count("prim_requests");
       e.pending = (async () => {
         try {
-          const res = await fetch(`${BASE}${path}`, { headers: { apikey: process.env.PRIM_API_KEY!, accept: "application/json" }, signal: AbortSignal.timeout(25_000), cache: "no-store" });
+          const res = await fetch(`${proxy() || BASE}${path}`, { headers: proxy() ? { accept: "application/json" } : { apikey: process.env.PRIM_API_KEY!, accept: "application/json" }, signal: AbortSignal.timeout(25_000), cache: "no-store" });
           if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? `HTTP ${res.status} : clé refusée ou API non souscrite` : `HTTP ${res.status}`);
           e.data = await res.json(); e.at = Date.now(); e.fails = 0; e.error = null;
         } catch (err) {

@@ -13,15 +13,16 @@ export const SPEC: Record<Mode, { l: number; w: number; h: number; cars: number;
 };
 export const scaleFor = (zoom: number) => Math.max(innerWidth < 768 ? 1.7 : 1.3, 1.5 * 2 ** (16.3 - zoom));
 
-/** Ombrage « peint » : le dessus garde la couleur de la ligne (comme les badges). */
-function paint(g: THREE.BufferGeometry, tone: number) {
+/** Ombrage « peint ». Un nombre = nuance de la couleur de ligne ; une chaîne = couleur fixe de la livrée. */
+function paint(g: THREE.BufferGeometry, tone: number | string) {
   const out = g.index ? g.toNonIndexed() : g;
   out.deleteAttribute("uv");
   out.computeVertexNormals();
+  const base = typeof tone === "string" ? new THREE.Color(tone) : new THREE.Color().setScalar(tone);
   const n = out.attributes.normal, colors = new Float32Array(n.count * 3);
   for (let i = 0; i < n.count; i++) {
     const light = n.getZ(i) > 0.5 ? 1 : 0.6 + 0.12 * n.getX(i) + 0.14 * n.getY(i);
-    colors.fill(tone * light, i * 3, i * 3 + 3);
+    colors.set([base.r * light, base.g * light, base.b * light], i * 3);
   }
   out.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   return out;
@@ -40,27 +41,52 @@ function outline(l: number, w: number, nose: number) {
   s.quadraticCurveTo(-x, -y, -x + r, -y);
   return s;
 }
-const slab = (l: number, w: number, nose: number, z0: number, z1: number, tone: number) =>
+const slab = (l: number, w: number, nose: number, z0: number, z1: number, tone: number | string) =>
   paint(new THREE.ExtrudeGeometry(outline(l, w, nose), { depth: z1 - z0, bevelEnabled: false, curveSegments: 6 }).translate(0, 0, z0), tone);
-const box = (l: number, w: number, h: number, x: number, y: number, z: number, tone: number) => paint(new THREE.BoxGeometry(l, w, h).translate(x, y, z), tone);
+const box = (l: number, w: number, h: number, x: number, y: number, z: number, tone: number | string) => paint(new THREE.BoxGeometry(l, w, h).translate(x, y, z), tone);
 
+/** Livrées stylisées par mode (inspirées des rames franciliennes, pas des copies modèle par modèle).
+ *  win : bas et haut du vitrage (fraction de la hauteur) ; doors : position des portes (fraction de la longueur) */
+const LIVERY: Record<Mode, { body: string; low: string; roof: string; door: string | null; win: [number, number]; doors: number[]; panto: boolean }> = {
+  bus: { body: "#eef1f4", low: "#8fd3f0", roof: "#d5dbe1", door: "#27323f", win: [0.46, 0.8], doors: [0.3, -0.12], panto: false },
+  tram: { body: "#d7dde3", low: "#3b4754", roof: "#aab3bd", door: "#56687c", win: [0.34, 0.83], doors: [0.2, -0.22], panto: true },
+  metro: { body: "#f2f4f6", low: "#9aa6b2", roof: "#b8c0c9", door: null, win: [0.48, 0.8], doors: [0.27, 0, -0.27], panto: false },
+  rer: { body: "#f4f6f8", low: "#1f3f78", roof: "#9ba5b0", door: "#49b4e6", win: [0.5, 0.77], doors: [0.24, -0.24], panto: true },
+  transilien: { body: "#dfe4ea", low: "#2f6fb5", roof: "#8e99a6", door: "#a6dcf2", win: [0.49, 0.76], doors: [0.18, -0.3], panto: true },
+  other: { body: "#eef1f4", low: "#64748b", roof: "#d5dbe1", door: "#27323f", win: [0.46, 0.8], doors: [0.1], panto: false },
+};
+
+/** Deux géométries par voiture : la livrée (couleurs fixes) et les éléments à la couleur de la ligne. */
 function car(mode: Mode, head: boolean) {
-  const { l, w, h, nose: n } = SPEC[mode], nose = head ? n : 0.2;
-  const parts = [
-    slab(l * 0.97, w * 0.9, nose * 0.9, 0.45, 0.9, 0.16), // bas de caisse
-    slab(l, w, nose, 0.9, h * 0.5, 1),
-    slab(l - 0.12, w - 0.1, nose, h * 0.5, h * 0.79, 0.14), // vitrage
-    slab(l, w, nose, h * 0.79, h * 0.93, 1),
-    slab(l * 0.9, w * 0.74, nose, h * 0.93, h, 0.82), // toit
+  const { l, w, h, nose: n } = SPEC[mode], nose = head ? n : 0.2, v = LIVERY[mode];
+  const [w0, w1] = [h * v.win[0], h * v.win[1]], glass = "#16222f";
+  const body = [
+    slab(l * 0.97, w * 0.9, nose * 0.9, 0.45, 0.9, "#2b323b"),
+    slab(l, w, nose, 0.9, 1.25, v.low),
+    slab(l, w, nose, 1.25, w0, v.body),
+    slab(l - 0.1, w - 0.08, nose, w0, w1, glass),
+    slab(l, w, nose, w1, h * 0.93, v.body),
+    slab(l * 0.92, w * 0.8, nose, h * 0.93, h, v.roof),
   ];
-  // montants entre les vitres
-  for (let x = -l / 2 + 1.6; x < l / 2 - Math.max(nose, 1.2); x += 2.3) parts.push(box(0.22, w + 0.02, h * 0.29, x, 0, h * 0.645, 0.9));
-  // blocs de climatisation
-  parts.push(box(l * 0.22, w * 0.45, 0.28, -l * 0.2, 0, h + 0.12, 0.6), box(l * 0.16, w * 0.45, 0.28, l * 0.14, 0, h + 0.12, 0.6));
+  const line = [
+    box(l * 0.88, w * 0.3, 0.1, -nose * 0.3, 0, h + 0.04, 1), // bande de toit : identifie la ligne vue du dessus
+    box(l - nose - 0.4, w + 0.06, 0.24, -nose / 2, 0, w1 + 0.16, 1), // liseré sous la toiture
+  ];
+  for (let x = -l / 2 + 1.6; x < l / 2 - Math.max(nose, 1.2); x += 2.3) body.push(box(0.14, w + 0.02, w1 - w0, x, 0, (w0 + w1) / 2, v.body));
+  for (const d of v.doors) {
+    const dh = w1 - 0.9, part = box(1.5, w + 0.08, dh, d * l, 0, 0.9 + dh / 2, v.door ?? 1);
+    (v.door ? body : line).push(part);
+    body.push(box(0.5, w + 0.11, dh * 0.6, d * l - 0.34, 0, 0.9 + dh * 0.62, glass), box(0.5, w + 0.11, dh * 0.6, d * l + 0.34, 0, 0.9 + dh * 0.62, glass));
+  }
+  for (const x of [-l * 0.14, l * 0.2]) body.push(box(l * 0.14, w * 0.5, 0.26, x - l * 0.08, 0, h + 0.14, "#7c8794"));
   for (const x of [-l * 0.32, l * 0.3]) for (const y of [-w * 0.45, w * 0.45])
-    parts.push(paint(new THREE.CylinderGeometry(0.55, 0.55, 0.35, 10).translate(x, y, 0.55), 0.07));
-  if (head) for (const y of [-w * 0.24, w * 0.24]) parts.push(box(0.16, 0.45, 0.28, l / 2 + 0.02, y, 1.35, 6)); // phares
-  return mergeGeometries(parts);
+    body.push(paint(new THREE.CylinderGeometry(0.55, 0.55, 0.35, 10).translate(x, y, 0.55), "#14181d"));
+  if (head) {
+    for (const y of [-w * 0.24, w * 0.24]) body.push(box(0.16, 0.45, 0.24, l / 2 + 0.02, y, 1.1, "#fff7cc"));
+    body.push(box(0.18, w * 0.42, 0.34, l / 2 - 0.02, 0, w1 + 0.22, "#ffb52e")); // girouette
+    if (v.panto) for (const [x, z] of [[-1.2, 0.5], [0, 1]]) body.push(box(0.16, w * 0.7, 0.12, x, 0, h + z, "#2b323b"), box(0.12, 0.12, z, x, 0, h + z / 2, "#2b323b"));
+  }
+  return { body: mergeGeometries(body), line: mergeGeometries(line) };
 }
 
 export interface Placed { mode: Mode; lng: number; lat: number; bearing: number; color: string; selected: boolean; head: boolean; flip: boolean }
@@ -78,8 +104,12 @@ export function vehicleLayer(center: [number, number]) {
     mesh.count = 0; mesh.frustumCulled = false; meshes.set(key, mesh); scene.add(mesh);
   };
   for (const m of MODES) {
-    instanced(m + "1", car(m, true), material, 1500);
-    if (SPEC[m].cars > 2) instanced(m + "0", car(m, false), material, 3000);
+    for (const [suffix, head, max] of [["1", true, 1500], ["0", false, 3000]] as const) {
+      if (!head && SPEC[m].cars <= 2) continue;
+      const g = car(m, head);
+      instanced(m + suffix, g.body, material, max);
+      instanced(m + suffix + "c", g.line, material, max);
+    }
     instanced(m + "s", new THREE.ShapeGeometry(outline(SPEC[m].l + 1.2, SPEC[m].w + 1.4, 1)), shadowMaterial, 4000);
   }
   const halo = new THREE.Mesh(new THREE.RingGeometry(14, 19, 48), new THREE.MeshBasicMaterial({ color: 0x2563eb, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
@@ -106,7 +136,8 @@ export function vehicleLayer(center: [number, number]) {
       dummy.scale.setScalar(v.selected ? scale * 1.15 : scale);
       dummy.updateMatrix();
       put(v.mode + "s", "#ffffff");
-      put(v.mode + (v.head ? "1" : "0"), v.color);
+      put(v.mode + (v.head ? "1" : "0"), "#ffffff");
+      put(v.mode + (v.head ? "1" : "0") + "c", v.color);
       if (v.selected && v.head && !v.flip) { halo.visible = true; halo.position.set(dummy.position.x, dummy.position.y, 0.4); halo.scale.setScalar(scale * (1 + 0.12 * Math.sin(Date.now() / 250))); }
     }
     for (const [key, mesh] of meshes) {

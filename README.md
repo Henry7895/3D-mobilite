@@ -44,3 +44,10 @@ avec tous les bus sur téléphone restent à vérifier. Les adresses Helsinki et
 - **Suivi** : « Démarrer » (itinéraire) ou « Suivre » (véhicule) crée une notification. « Afficher sur l'écran verrouillé » affiche une carte de lecteur multimédia (elle coupe la musique en cours).
 - Limites : pas de widget ni de Dynamic Island (réservés aux apps natives). Sans serveur d'envoi, la notification peut cesser de se mettre à jour écran verrouillé. Toutes les heures sont les horaires prévus.
 - Villes ajoutées : Lille, Nice, Rennes, Montpellier, Grenoble, Rouen, Brest, Dijon, Angers. Leurs sources n'ont pas été téléchargées pendant le développement (celle de Rouen est la moins sûre). Une ville en échec est ignorée avec un avertissement dans le journal GitHub Actions.
+
+## Version 5
+- Animation de lancement, livrées différentes par mode (stylisées, pas des copies exactes des rames).
+- Horaires : heure de départ officielle (et non d'arrivée), arrêts sans heure conservés, trajets après minuit, comptes à rebours actualisés. Chaque publication relit le fichier officiel de chaque ville : voir « Contrôle des horaires » dans le journal Actions.
+- Perturbations (Paris) : ⚠ sur les véhicules, les arrêts et le suivi. Nécessite le secret `PRIM_API_KEY`.
+- Retards en direct (Paris, facultatif) : déployer `relais/prim.js` (mode d'emploi en tête du fichier), puis créer la variable `PRIM_PROXY`. Ils s'affichent aux arrêts et dans le suivi ; la position des véhicules sur la carte reste celle des horaires prévus. Relais non testé avec la vraie API.
+- Carte Apple : non utilisée (MapKit JS demande un compte développeur Apple payant).

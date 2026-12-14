@@ -23,11 +23,13 @@ export const GET = route("stop", async (s, q) => {
       const j = v.MonitoredVehicleJourney, c = j?.MonitoredCall;
       const time = Date.parse(c?.ExpectedDepartureTime ?? c?.ExpectedArrivalTime ?? "");
       const line = s.lineById.get(`IDFM:${lineCode(j?.LineRef?.value)}`);
-      return line === undefined || !(time >= now - 30_000) ? [] : [{ line, dest: j.DestinationName?.[0]?.value ?? "", time, src: "rt" }];
+      return line === undefined || !(time >= now - 30_000) ? [] : [{ line, dest: j.DestinationName?.[0]?.value ?? "", time, src: "rt",
+        aimed: Date.parse(c.AimedDepartureTime ?? c.AimedArrivalTime ?? "") || undefined,
+        cancelled: c.DepartureStatus === "cancelled" || c.ArrivalStatus === "cancelled" || undefined }];
     }).sort((a: Departure, b: Departure) => a.time - b.time).slice(0, 20);
   }
   // Complète avec le théorique pour les lignes sans temps réel
   const covered = new Set(departures.map((d) => d.line));
-  departures = [...departures, ...scheduledDepartures(s, own, now, 40).filter((d) => !covered.has(d.line))].sort((a, b) => a.time - b.time).slice(0, 20);
+  departures = [...departures, ...scheduledDepartures(s, own, now, 120).filter((d) => !covered.has(d.line))].sort((a, b) => a.time - b.time).slice(0, 60);
   return { i, name: st.name, lon: st.lon, lat: st.lat, lines, transfers, departures, realtimeError: error };
 });

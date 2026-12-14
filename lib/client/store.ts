@@ -6,11 +6,11 @@ import type { LL } from "../geo";
 export type MapMode = "3d" | "night" | "satellite" | "classic" | "transport";
 export type LiveVehicle = Vehicle & { nextName: string };
 export interface City { id: string; name: string; country: string; center: LL; zoom: number; tz: string; credit: string }
-export interface Step { at: number; title: string; place: string }
+export interface Step { at: number; title: string; place: string; stop?: number; line?: number; aimed?: number }
 export interface Live {
   kind: "vehicle" | "trip"; id: string; start: number; end: number;
   badge: { name: string; color: string; text: string }; heading: string; steps: Step[];
-  highlight: State["highlight"];
+  highlight: State["highlight"]; lines: string[]; status?: string;
 }
 export interface State {
   meta: { demo: boolean; source: string; generatedAt: string; primConfigured: boolean; lines: Line[] } | null;
@@ -43,6 +43,7 @@ export function useStore<T>(sel: (s: State) => T): T {
 }
 
 export const BASE = process.env.NEXT_PUBLIC_BASE ?? "";
+export const PRIM = process.env.NEXT_PUBLIC_PRIM ?? "";
 let worker: Worker | null = null, nextId = 0;
 const waiting = new Map<number, { ok: (v: any) => void; ko: (e: Error) => void }>();
 /** Même interface que l'ancienne API serveur, servie par un Web Worker */
@@ -57,7 +58,7 @@ export function api<T>(url: string): Promise<T> {
     };
   }
   const id = ++nextId;
-  return new Promise<T>((ok, ko) => { waiting.set(id, { ok, ko }); worker!.postMessage({ id, url, city: get().city?.id ?? "idf", base: new URL(BASE || "/", location.href).href.replace(/\/$/, "") }); });
+  return new Promise<T>((ok, ko) => { waiting.set(id, { ok, ko }); worker!.postMessage({ id, url, city: get().city?.id ?? "idf", prim: PRIM, base: new URL(BASE || "/", location.href).href.replace(/\/$/, "") }); });
 }
 
 const KEY = "idf-live-3d-v3"; // nouvelle clé : les réglages par défaut s'appliquent

@@ -38,7 +38,8 @@ async function load() {
   return first;
 }
 
-onmessage = async (e: MessageEvent<{ id: number; url: string; base: string; city: string }>) => {
+onmessage = async (e: MessageEvent<{ id: number; url: string; base: string; city: string; prim?: string }>) => {
+  (globalThis as { primProxy?: string }).primProxy = e.data.prim;
   const { id, url } = e.data;
   base = e.data.base; city = e.data.city;
   try {
