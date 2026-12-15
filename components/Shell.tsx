@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { motion } from "framer-motion";
 import { useEffect, useMemo, useState } from "react";
 import { api, set, get, useStore, loadPrefs, savePrefs, loadCities, changeCity, resetFilters, age, zone, type MapMode } from "@/lib/client/store";
 import { makeFilter } from "@/lib/client/filters";
@@ -46,6 +47,7 @@ const PATHS: Record<string, string> = {
   route: "M6 19a2 2 0 1 0 0-.1M18 5a2 2 0 1 0 0-.1M8 19h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7",
   map: "M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14", info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 8v6m0-10v.5",
   star: "m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1-4.5-4.3 6.1-.8Z", cog: "M4 7h10m4 0h2M4 17h2m4 0h10M14 4v6M10 14v6",
+  layers: "m12 3 9 5-9 5-9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5",
   search: "m20 20-4-4m-5 2a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z", target: "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5v4m0 12v4M2 12h4m12 0h4",
   north: "m12 3 5 16-5-4-5 4Z", tilt: "M4 19h16L15 7H9Zm4-6h8", filter: "M4 6h16M7 12h10m-7 6h4",
 };
@@ -152,6 +154,7 @@ function MapControls() {
       <div className={`pointer-events-auto absolute right-2 ${live ? "top-[11rem]" : "top-[4.75rem]"} z-10 flex flex-col items-center gap-2 md:hidden ${path !== "/" || drawer ? "hidden" : ""}`}>
         <div className="glass flex flex-col divide-y divide-[var(--edge)] rounded-full">
           <button className={b} onClick={() => savePrefs({ mapMode: mode === "classic" ? "3d" : "classic" })} aria-label="Basculer 2D / 3D"><span className="text-sm">{mode === "classic" ? "3D" : "2D"}</span></button>
+          <button className={b} onClick={() => savePrefs({ mapMode: mode === "satellite" ? "3d" : "satellite" })} aria-label="Photo aérienne" aria-pressed={mode === "satellite"}><Icon n="layers" /></button>
           <button className={b} onClick={() => cam("tilt")} aria-label="Vue au niveau de la rue"><Icon n="tilt" /></button>
           <button className={b} onClick={near} aria-label="Ma position"><Icon n="target" /></button>
           <button className={`${b} text-red-500`} onClick={() => cam("north")} aria-label="Orienter au nord"><Icon n="north" /></button>
@@ -173,6 +176,40 @@ function MapControls() {
 }
 
 const TABS = [["/", "map", "Carte"], ["/itineraire", "route", "Itinéraire"], ["/trafic", "info", "Infos"], ["/favoris", "star", "Favoris"], ["/parametres", "cog", "Réglages"]] as const;
+
+/** Barre flottante « verre » : la pastille glisse sous le doigt, la barre se réduit quand on déplace la carte. */
+function TabBar({ path }: { path: string }) {
+  const router = useRouter();
+  const [small, setSmall] = useState(false), [drag, setDrag] = useState<number | null>(null);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>;
+    const shrink = () => { setSmall(true); clearTimeout(t); t = setTimeout(() => setSmall(false), 2500); };
+    addEventListener("idf-compact", shrink);
+    return () => { removeEventListener("idf-compact", shrink); clearTimeout(t); };
+  }, []);
+  const current = TABS.findIndex((t) => t[0] === path), active = drag ?? current;
+  const under = (e: React.PointerEvent) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return Math.max(0, Math.min(TABS.length - 1, Math.floor(((e.clientX - r.left) / r.width) * TABS.length)));
+  };
+  return (
+    <div className="safe-bottom pointer-events-none absolute inset-x-2 bottom-2 z-30 flex items-end justify-center gap-2 md:hidden">
+      <motion.nav aria-label="Onglets" className="liquid pointer-events-auto relative flex touch-none rounded-full p-1" initial={false}
+        animate={{ width: small ? "68%" : "100%" }} transition={{ type: "spring", stiffness: 380, damping: 34 }}
+        onPointerDown={(e) => { setSmall(false); setDrag(under(e)); }} onPointerMove={(e) => drag !== null && setDrag(under(e))}
+        onPointerUp={(e) => { if (drag !== null) { const i = under(e); if (i !== current) router.push(TABS[i][0]); setDrag(null); } }} onPointerCancel={() => setDrag(null)}>
+        {TABS.map(([href, icon, label], i) => (
+          <Link key={href} href={href} draggable={false} aria-current={path === href ? "page" : undefined}
+            className={`relative flex min-w-0 flex-1 flex-col items-center justify-center rounded-full text-[10.5px] ${small ? "h-10" : "h-13"} ${active === i ? "font-bold text-[var(--accent)]" : ""}`}>
+            {active === i && <motion.span layoutId="tab-pill" className="liquid-pill absolute inset-0 rounded-full" animate={{ scale: drag === null ? 1 : 1.12 }} transition={{ type: "spring", stiffness: 420, damping: 30 }} />}
+            <span className="relative flex flex-col items-center"><Icon n={icon} />{!small && label}</span>
+          </Link>
+        ))}
+      </motion.nav>
+      <Link href="/stations" aria-label="Rechercher un arrêt" className={`liquid pointer-events-auto flex shrink-0 items-center justify-center rounded-full ${small ? "h-12 w-12" : "h-[3.75rem] w-[3.75rem]"}`}><Icon n="search" /></Link>
+    </div>
+  );
+}
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname().replace(/(.)\/$/, "$1"), theme = useStore((s) => s.theme), demo = useStore((s) => s.meta?.demo), primOk = useStore((s) => s.meta?.primConfigured);
@@ -211,13 +248,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             </Link>
           ))}
         </nav>
-        <nav aria-label="Onglets" className="glass safe-bottom absolute inset-x-2 bottom-2 z-30 grid grid-cols-5 rounded-[2rem] p-1 md:hidden">
-          {TABS.map(([href, icon, label]) => (
-            <Link key={href} href={href} aria-current={path === href ? "page" : undefined} className={`flex flex-col items-center rounded-2xl py-1.5 text-[11px] ${path === href ? "bg-[var(--accent)]/15 font-bold text-[var(--accent)]" : "mute"}`}>
-              <Icon n={icon} />{label}
-            </Link>
-          ))}
-        </nav>
+        <TabBar path={path} />
         {children}
         <Filters />
         <MapControls />

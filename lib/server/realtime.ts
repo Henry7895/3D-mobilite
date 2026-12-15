@@ -75,15 +75,26 @@ export function place(s: Store, j: Journey, now: number, updated: number): Vehic
   };
 }
 
-let memo: { key: number; journeys: Journey[] } | null = null;
-export async function realtimeJourneys(s: Store) {
-  if (s.meta.demo) return { journeys: [] as Journey[], fetchedAt: null, error: "Mode démonstration : temps réel désactivé" };
-  // flux régional trop lourd pour un téléphone : avec le relais, seuls les passages par arrêt sont en direct
-  if (proxy()) return { journeys: [] as Journey[], fetchedAt: null, error: "Positions d’après les horaires ; retards affichés aux arrêts" };
-  const r = await prim<unknown>("/estimated-timetable?LineRef=ALL", {
-    ttl: Math.max(60, Number(process.env.PRIM_ET_TTL_SECONDS) || 90),
-    daily: Number(process.env.PRIM_ET_DAILY_LIMIT) || 1000, quota: "estimated-timetable",
+const memo = new Map<string, { key: number; journeys: Journey[] }>();
+async function fetchTimetable(ref: string, ttl: number) {
+  const r = await prim<unknown>(`/estimated-timetable?LineRef=${encodeURIComponent(ref)}`, {
+    ttl, daily: Number(process.env.PRIM_ET_DAILY_LIMIT) || 1000, quota: "estimated-timetable",
   });
-  if (r.data && memo?.key !== r.fetchedAt) memo = { key: r.fetchedAt!, journeys: parseJourneys(r.data) };
-  return { journeys: r.data ? memo!.journeys : [], fetchedAt: r.fetchedAt, error: r.error };
+  let m = memo.get(ref);
+  if (r.data && m?.key !== r.fetchedAt) memo.set(ref, (m = { key: r.fetchedAt!, journeys: parseJourneys(r.data) }));
+  return { journeys: r.data ? m!.journeys : [], fetchedAt: r.fetchedAt, error: r.error };
+}
+
+/** `lines` : lignes visibles à l'écran (avec le relais, le flux régional entier serait trop lourd pour un téléphone). */
+export async function realtimeJourneys(s: Store, lines: number[] = []) {
+  if (s.meta.demo) return { journeys: [] as Journey[], fetchedAt: null, error: "Mode démonstration : temps réel désactivé" };
+  if (!proxy()) return fetchTimetable("ALL", Math.max(60, Number(process.env.PRIM_ET_TTL_SECONDS) || 90));
+  const codes = lines.map((l) => s.lines[l].id.match(/^IDFM:(C\w+)$/)?.[1]).filter(Boolean);
+  if (!codes.length) return { journeys: [] as Journey[], fetchedAt: null, error: "Zoomez pour obtenir les positions corrigées en temps réel" };
+  const all = await Promise.all(codes.map((c) => fetchTimetable(`STIF:Line::${c}:`, 120)));
+  return {
+    journeys: all.flatMap((r) => r.journeys),
+    fetchedAt: all.reduce<number | null>((a, r) => (r.fetchedAt && (!a || r.fetchedAt < a) ? r.fetchedAt : a), null),
+    error: all.find((r) => r.error)?.error ?? null,
+  };
 }

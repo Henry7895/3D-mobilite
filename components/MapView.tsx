@@ -6,6 +6,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { BASE, api, get, set, subscribe, type LiveVehicle, type State } from "@/lib/client/store";
 import { makeFilter, inZone, troubledLines } from "@/lib/client/filters";
 import { loadStyle } from "@/lib/client/style";
+import { facade } from "@/lib/client/style";
 import { vehicleLayer, scaleFor, SPEC, type Placed } from "@/lib/client/models";
 import { along, cumulate, type LL } from "@/lib/geo";
 
@@ -36,7 +37,7 @@ export default function MapView() {
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
     maplibregl.setWorkerUrl(`${BASE}/maplibre/maplibre-gl-worker.mjs`);
-    const map = new maplibregl.Map({ container: el.current!, style: { version: 8, sources: {}, layers: [] }, ...homeView(), maxPitch: 75, attributionControl: false, canvasContextAttributes: { antialias: true } });
+    const map = new maplibregl.Map({ pixelRatio: Math.min(devicePixelRatio, innerWidth < 768 ? 1.75 : 2), fadeDuration: 100, container: el.current!, style: { version: 8, sources: {}, layers: [] }, ...homeView(), maxPitch: 75, attributionControl: false, canvasContextAttributes: { antialias: true } });
     mapRef = map;
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: `Transports : ${get().city!.credit} · Fonds : OpenFreeMap / OpenStreetMap` }), "bottom-right");
     if (innerWidth < 768) map.once("idle", () => el.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"));
@@ -46,7 +47,7 @@ export default function MapView() {
     const shown = new Map<string, { d: number; pattern: number; t: number }>();
     let network: { lines: GeoJSON.FeatureCollection; stations: GeoJSON.FeatureCollection } | null = null;
     let ready = false, dead = false, styleKey = "", userMarker: maplibregl.Marker | null = null;
-    let seq = 0, lastDots = 0, placedIds: LiveVehicle[] = [];
+    let seq = 0, lastDots = 0, lastFrame = 0; const coarse = new Map<string, LL>(); let placedIds: LiveVehicle[] = [];
 
     // ---- données -------------------------------------------------------
     async function refresh() {
@@ -77,7 +78,10 @@ export default function MapView() {
       if (i + 3 < k.length) {
         const x = Math.max(0, Math.min(1, (t - k[i]) / (k[i + 2] - k[i] || 1)));
         stopped = k[i + 3] === k[i + 1];
-        d += x * x * (3 - 2 * x) * (k[i + 3] - k[i + 1]); // démarrage et freinage progressifs
+        // profil d'une rame : accélération, vitesse de croisière, freinage
+        const r = 0.22, v = 1 / (1 - r);
+        const eased = x < r ? (v * x * x) / (2 * r) : x > 1 - r ? 1 - (v * (1 - x) ** 2) / (2 * r) : v * (x - r / 2);
+        d += eased * (k[i + 3] - k[i + 1]);
       }
       // rattrapage progressif quand l'estimation change, au lieu d'un saut
       const prev = shown.get(v.id);
@@ -92,6 +96,9 @@ export default function MapView() {
       if (dead) return;
       requestAnimationFrame(frame);
       if (!ready || document.hidden) return;
+      // 30 images par seconde suffisent et divisent par deux le travail du téléphone
+      if (performance.now() - lastFrame < 32) return;
+      lastFrame = performance.now();
       const s = get(), lines = s.meta?.lines; if (!lines) return;
       const zoom = map.getZoom(), t = performance.now();
       // cadence adaptée au nombre de véhicules : fluide quand c'est possible
@@ -105,8 +112,13 @@ export default function MapView() {
       for (const v of s.vehicles) {
         if (!ok(v)) continue;
         const selected = v.id === s.selected;
+        // hors écran : pas de calcul, sauf de temps en temps pour le garder à jour
+        const last = coarse.get(v.id);
+        if (!dots && !selected && last && !bounds.contains(last)) continue;
         const at = position(v, now);
-        if (!at || !inZone(at.p)) continue;
+        if (!at) continue;
+        coarse.set(v.id, at.p);
+        if (!inZone(at.p)) continue;
         placedIds.push(v);
         const l = lines[v.line];
         if (dots) features.push(point(at.p, { id: v.id, color: l.color, text: l.text, name: l.name, img: `pill|${l.color}|${l.text}|${troubled.has(l.id) ? "⚠ " : ""}${at.stopped ? "❚❚ " : ""}${l.name}`, sel: selected ? 1 : 0 }));
@@ -117,7 +129,10 @@ export default function MapView() {
           for (let c = 0; c < spec.cars; c++) {
             const d = first - c * step, a = along(at.pat.shape, at.pat.cum, d - half).p, b = along(at.pat.shape, at.pat.cum, d + half).p;
             const k = Math.cos((a[1] * Math.PI) / 180);
-            placed.push({ mode: l.mode, lng: (a[0] + b[0]) / 2, lat: (a[1] + b[1]) / 2, bearing: a[0] === b[0] && a[1] === b[1] ? at.bearing : (Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) * 180) / Math.PI,
+            const bearing = a[0] === b[0] && a[1] === b[1] ? at.bearing : (Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) * 180) / Math.PI;
+            // circulation à droite : les deux sens ne se chevauchent plus
+            const side = spec.w * scale * 0.55, rad = (bearing * Math.PI) / 180;
+            placed.push({ mode: l.mode, lng: (a[0] + b[0]) / 2 + (Math.cos(rad) * side) / (111_320 * k), lat: (a[1] + b[1]) / 2 - (Math.sin(rad) * side) / 111_320, bearing,
               color: l.color, selected, head: c === 0 || c === spec.cars - 1, flip: spec.cars > 1 && c === spec.cars - 1 });
           }
         }
@@ -200,7 +215,7 @@ export default function MapView() {
 
     let debounce: ReturnType<typeof setTimeout>;
     map.on("moveend", (e) => { if (!(e as any).originalEvent && get().follow) return; clearTimeout(debounce); debounce = setTimeout(() => { refresh(); busStops(); window.dispatchEvent(new Event("idf-move")); }, 500); });
-    map.on("dragstart", () => { if (get().follow) set({ follow: false }); });
+    map.on("dragstart", () => { window.dispatchEvent(new Event("idf-compact")); if (get().follow) set({ follow: false }); });
     map.on("click", (e) => {
       if (!ready) return;
       const box: [maplibregl.PointLike, maplibregl.PointLike] = [[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]];
@@ -215,6 +230,7 @@ export default function MapView() {
     // les pastilles sont dessinées à la demande (ne dépend pas des polices du fond de carte)
     map.on("styleimagemissing", (e: { id: string }) => {
       const [kind, color, text, name] = e.id.split("|");
+      if (kind === "facade") return void (!map.hasImage(e.id) && map.addImage(e.id, facade(color), { pixelRatio: 2 }));
       if (kind !== "pill" || map.hasImage(e.id)) return;
       const c = document.createElement("canvas"), g = c.getContext("2d")!, font = "bold 26px system-ui, sans-serif";
       g.font = font;

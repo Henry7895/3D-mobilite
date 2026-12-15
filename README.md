@@ -51,3 +51,8 @@ avec tous les bus sur téléphone restent à vérifier. Les adresses Helsinki et
 - Perturbations (Paris) : ⚠ sur les véhicules, les arrêts et le suivi. Nécessite le secret `PRIM_API_KEY`.
 - Retards en direct (Paris, facultatif) : déployer `relais/prim.js` (mode d'emploi en tête du fichier), puis créer la variable `PRIM_PROXY`. Ils s'affichent aux arrêts et dans le suivi ; la position des véhicules sur la carte reste celle des horaires prévus. Relais non testé avec la vraie API.
 - Carte Apple : non utilisée (MapKit JS demande un compte développeur Apple payant).
+
+## Version 6
+- Positions : accélération/croisière/freinage, deux sens décalés, 30 images/s, calcul limité à l'écran. Avec le relais PRIM, les 5 lignes les plus présentes à l'écran sont recalées sur les passages temps réel (non testé avec la vraie API ; sans relais, positions d'après les horaires).
+- Barre du bas façon « verre » : pastille qui glisse sous le doigt, barre qui se réduit quand on déplace la carte. Animation de lancement refaite.
+- Carte de jour : façades à fenêtres, toits, ombres, voies ferrées, marquage, ciel (dessinés d'après OpenStreetMap, illustratifs).

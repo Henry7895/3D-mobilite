@@ -53,7 +53,7 @@ export default function Nearby() {
         {!stops && <p className="mute px-1">Recherche des arrêts…</p>}
         {stops && !shown.length && <p className="mute px-1">Aucun passage prévu ici avec ce filtre. Déplacez la carte.</p>}
         {shown.map((s) => (
-          <div key={s.i} className="mb-2">
+          <div key={s.i} className="rise mb-2" style={{ animationDelay: `${shown.indexOf(s) * 70}ms` }}>
             <button className="row !py-1 text-sm font-bold" onClick={() => set({ stop: s.i, selected: null })}><span className="flex-1 truncate">{s.name}</span><span className="mute text-xs font-normal">{s.m} m</span></button>
             {s.rows.slice(0, open ? 6 : 2).map((r: any) => (
               <button key={r.line + r.dest} className="row" onClick={() => set({ stop: s.i, selected: null })}>

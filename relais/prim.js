@@ -8,14 +8,18 @@ export default {
     const headers = { "access-control-allow-origin": env.SITE, "content-type": "application/json" };
     const ref = url.searchParams.get("MonitoringRef") ?? "";
     if (request.headers.get("origin") !== env.SITE) return new Response("{}", { status: 403, headers });
-    if (url.pathname !== "/stop-monitoring" || !/^STIF:Stop(Point:Q|Area:SP):\d+:$/.test(ref)) return new Response("{}", { status: 404, headers });
-    const target = "https://prim.iledefrance-mobilites.fr/marketplace/stop-monitoring?MonitoringRef=" + encodeURIComponent(ref);
+    const line = url.searchParams.get("LineRef") ?? "";
+    let query;
+    if (url.pathname === "/stop-monitoring" && /^STIF:Stop(Point:Q|Area:SP):\d+:$/.test(ref)) query = "/stop-monitoring?MonitoringRef=" + encodeURIComponent(ref);
+    else if (url.pathname === "/estimated-timetable" && /^STIF:Line::C\d+:$/.test(line)) query = "/estimated-timetable?LineRef=" + encodeURIComponent(line);
+    else return new Response("{}", { status: 404, headers });
+    const target = "https://prim.iledefrance-mobilites.fr/marketplace" + query;
     const cache = caches.default;
     let res = await cache.match(target);
     if (!res) {
       const up = await fetch(target, { headers: { apikey: env.PRIM_API_KEY, accept: "application/json" } });
       if (!up.ok) return new Response("{}", { status: up.status, headers });
-      res = new Response(up.body, { headers: { "content-type": "application/json", "cache-control": "max-age=30" } });
+      res = new Response(up.body, { headers: { "content-type": "application/json", "cache-control": url.pathname === "/stop-monitoring" ? "max-age=30" : "max-age=120" } });
       ctx.waitUntil(cache.put(target, res.clone()));
     }
     return new Response(res.body, { headers });
