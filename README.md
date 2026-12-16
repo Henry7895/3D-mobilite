@@ -56,3 +56,7 @@ avec tous les bus sur téléphone restent à vérifier. Les adresses Helsinki et
 - Positions : accélération/croisière/freinage, deux sens décalés, 30 images/s, calcul limité à l'écran. Avec le relais PRIM, les 5 lignes les plus présentes à l'écran sont recalées sur les passages temps réel (non testé avec la vraie API ; sans relais, positions d'après les horaires).
 - Barre du bas façon « verre » : pastille qui glisse sous le doigt, barre qui se réduit quand on déplace la carte. Animation de lancement refaite.
 - Carte de jour : façades à fenêtres, toits, ombres, voies ferrées, marquage, ciel (dessinés d'après OpenStreetMap, illustratifs).
+
+## Version 7
+- Performance : mode « Économique » automatique sur appareil modeste (Réglages → Performance pour le forcer) : résolution réduite, moins de couches, 20 images/s, 160 véhicules 3D max, pas de flou. Plus de regroupement des véhicules (coûteux) ; en vue large, bus masqués.
+- Thème verre liquide étendu à tous les panneaux, boutons et champs.

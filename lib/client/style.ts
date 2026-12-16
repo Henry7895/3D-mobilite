@@ -72,7 +72,8 @@ export async function loadStyle(mode: MapMode, theme: "dark" | "light"): Promise
     }
     else if (mode !== "transport" && name === "liberty") {
       style.layers = style.layers.filter((l) => l.type !== "fill-extrusion");
-      details(style);
+      if (document.documentElement.dataset.q === "eco") style.layers.splice(Math.max(0, style.layers.findIndex((l) => l.type === "symbol")), 0, buildings("#e7e1d8", 1, "#d5dbe6", "#b9c9e0"));
+      else details(style);
       style.light = { anchor: "viewport", color: "#ffffff", intensity: 0.35, position: [1.3, 210, 35] };
     }
     return { ok: true, style };

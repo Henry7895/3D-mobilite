@@ -1,5 +1,5 @@
 // Application installable : ouverture hors ligne et clic sur les notifications.
-const CACHE = "idf-v6";
+const CACHE = "idf-v7";
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== CACHE).map((x) => caches.delete(x)))).then(() => clients.claim())));
 self.addEventListener("fetch", (e) => {

@@ -61,6 +61,18 @@ export function api<T>(url: string): Promise<T> {
   return new Promise<T>((ok, ko) => { waiting.set(id, { ok, ko }); worker!.postMessage({ id, url, city: get().city?.id ?? "idf", prim: PRIM, base: new URL(BASE || "/", location.href).href.replace(/\/$/, "") }); });
 }
 
+/** Qualité : « auto » choisit l'économie sur téléphone modeste (peu de mémoire/cœurs, économiseur de données). */
+export function isEco() {
+  let q = "auto";
+  try { q = localStorage.getItem("idf-quality") ?? "auto"; } catch { /* stockage indisponible */ }
+  if (q !== "auto") return q === "eco";
+  const n = navigator as any;
+  return Boolean(n.connection?.saveData) || (n.deviceMemory ?? 8) <= 4 || (n.hardwareConcurrency ?? 8) <= 4 || (innerWidth < 768 && devicePixelRatio >= 2.5);
+}
+export function setQuality(q: "auto" | "high" | "eco") {
+  try { localStorage.setItem("idf-quality", q); } catch { /* stockage indisponible */ }
+  location.reload();
+}
 const KEY = "idf-live-3d-v3"; // nouvelle clé : les réglages par défaut s'appliquent
 export function loadPrefs() {
   try {

@@ -6,6 +6,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { BASE, api, get, set, subscribe, type LiveVehicle, type State } from "@/lib/client/store";
 import { makeFilter, inZone, troubledLines } from "@/lib/client/filters";
 import { loadStyle } from "@/lib/client/style";
+import { isEco } from "@/lib/client/store";
 import { facade } from "@/lib/client/style";
 import { vehicleLayer, scaleFor, SPEC, type Placed } from "@/lib/client/models";
 import { along, cumulate, type LL } from "@/lib/geo";
@@ -37,7 +38,8 @@ export default function MapView() {
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
     maplibregl.setWorkerUrl(`${BASE}/maplibre/maplibre-gl-worker.mjs`);
-    const map = new maplibregl.Map({ pixelRatio: Math.min(devicePixelRatio, innerWidth < 768 ? 1.75 : 2), fadeDuration: 100, container: el.current!, style: { version: 8, sources: {}, layers: [] }, ...homeView(), maxPitch: 75, attributionControl: false, canvasContextAttributes: { antialias: true } });
+    const eco = isEco();
+    const map = new maplibregl.Map({ pixelRatio: eco ? 1 : Math.min(devicePixelRatio, innerWidth < 768 ? 1.75 : 2), fadeDuration: eco ? 0 : 100, maxTileCacheSize: eco ? 40 : undefined, container: el.current!, style: { version: 8, sources: {}, layers: [] }, ...homeView(), maxPitch: 75, attributionControl: false, canvasContextAttributes: { antialias: true } });
     mapRef = map;
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: `Transports : ${get().city!.credit} · Fonds : OpenFreeMap / OpenStreetMap` }), "bottom-right");
     if (innerWidth < 768) map.once("idle", () => el.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"));
@@ -97,13 +99,13 @@ export default function MapView() {
       requestAnimationFrame(frame);
       if (!ready || document.hidden) return;
       // 30 images par seconde suffisent et divisent par deux le travail du téléphone
-      if (performance.now() - lastFrame < 32) return;
+      if (performance.now() - lastFrame < (eco ? 50 : 32)) return;
       lastFrame = performance.now();
       const s = get(), lines = s.meta?.lines; if (!lines) return;
       const zoom = map.getZoom(), t = performance.now();
       // cadence adaptée au nombre de véhicules : fluide quand c'est possible
-      const dots = t - lastDots > Math.min(1000, Math.max(zoom < 11 ? 500 : 80, s.vehicles.length / 8));
-      const close = zoom >= 12.8;
+      const dots = t - lastDots > Math.min(1000, Math.max(zoom < 11 ? 500 : eco ? 250 : 80, s.vehicles.length / (eco ? 3 : 8)));
+      const close = zoom >= (eco ? 14 : 12.8), wide = zoom < 11.5;
       if (!dots && !close && !s.follow) return;
       const now = Date.now() + s.skew, ok = makeFilter(), bounds = map.getBounds();
       const placed: Placed[] = [], features: GeoJSON.Feature[] = [];
@@ -111,6 +113,7 @@ export default function MapView() {
       const troubled = new Set(get().alerts.filter((a) => a.severity !== "info").flatMap((a) => a.lineIds));
       for (const v of s.vehicles) {
         if (!ok(v)) continue;
+        if (wide && lines[v.line].mode === "bus" && v.id !== s.selected) continue;
         const selected = v.id === s.selected;
         // hors écran : pas de calcul, sauf de temps en temps pour le garder à jour
         const last = coarse.get(v.id);
@@ -125,22 +128,28 @@ export default function MapView() {
         if (close && bounds.contains(at.p)) {
           // chaque voiture est posée sur le tracé, orientée selon sa propre portion de voie
           const spec = SPEC[l.mode], scale = scaleFor(zoom) * (selected ? 1.15 : 1), step = (spec.l + 0.5) * scale, half = step / 2;
-          const first = Math.min(at.pat.cum[at.pat.cum.length - 1], Math.max(at.d, step * (spec.cars - 1)));
-          for (let c = 0; c < spec.cars; c++) {
+          const cars = eco ? Math.min(spec.cars, 2) : spec.cars;
+          const first = Math.min(at.pat.cum[at.pat.cum.length - 1], Math.max(at.d, step * (cars - 1)));
+          for (let c = 0; c < cars; c++) {
             const d = first - c * step, a = along(at.pat.shape, at.pat.cum, d - half).p, b = along(at.pat.shape, at.pat.cum, d + half).p;
             const k = Math.cos((a[1] * Math.PI) / 180);
             const bearing = a[0] === b[0] && a[1] === b[1] ? at.bearing : (Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) * 180) / Math.PI;
             // circulation à droite : les deux sens ne se chevauchent plus
             const side = spec.w * scale * 0.55, rad = (bearing * Math.PI) / 180;
             placed.push({ mode: l.mode, lng: (a[0] + b[0]) / 2 + (Math.cos(rad) * side) / (111_320 * k), lat: (a[1] + b[1]) / 2 - (Math.sin(rad) * side) / 111_320, bearing,
-              color: l.color, selected, head: c === 0 || c === spec.cars - 1, flip: spec.cars > 1 && c === spec.cars - 1 });
+              color: l.color, selected, head: c === 0 || c === cars - 1, flip: cars > 1 && c === cars - 1 });
           }
         }
         if (selected && s.follow && !map.isMoving()) map.jumpTo({ center: at.p, zoom: Math.max(map.getZoom(), 15) });
       }
       if (dots) { lastDots = t; (map.getSource("veh") as GeoJSONSource)?.setData(fc(features)); }
+      if (close && placed.length > (eco ? 160 : 600)) { // garde les plus proches du centre de l'écran
+        const c = map.getCenter();
+        placed.sort((p, q) => (p.lng - c.lng) ** 2 + (p.lat - c.lat) ** 2 - ((q.lng - c.lng) ** 2 + (q.lat - c.lat) ** 2));
+        placed.length = eco ? 160 : 600;
+      }
       three.update(close ? placed : [], zoom);
-      if (close) map.triggerRepaint();
+      if (close && !eco) map.triggerRepaint(); else if (close) map.triggerRepaint();
     }
 
     // ---- couches -------------------------------------------------------
@@ -148,7 +157,7 @@ export default function MapView() {
       const s = get(), glyphs = !!map.getStyle().glyphs, strong = s.mapMode === "transport" || s.mapMode === "night";
       const empty = fc([]);
       for (const id of ["net", "stations", "busstops", "hl", "hlstops", "zone"]) map.addSource(id, { type: "geojson", data: empty });
-      map.addSource("veh", { type: "geojson", data: empty, cluster: true, clusterMaxZoom: 11, clusterRadius: 38 });
+      map.addSource("veh", { type: "geojson", data: empty,  });
       const w = (a: number, b: number): any => ["interpolate", ["linear"], ["zoom"], 9, a, 16, b];
       map.addLayer({ id: "zone", type: "line", source: "zone", paint: { "line-color": "#38bdf8", "line-width": 2, "line-dasharray": [2, 2] } });
       map.addLayer({ id: "net-glow", type: "line", source: "net", paint: { "line-color": ["get", "color"], "line-width": w(6, 18), "line-blur": w(5, 12), "line-opacity": strong ? 0.45 : 0.15 } });
@@ -167,6 +176,7 @@ export default function MapView() {
         "circle-stroke-color": ["case", ["==", ["get", "sel"], 1], "#38bdf8", "#ffffff"], "circle-stroke-width": ["case", ["==", ["get", "sel"], 1], 3, 1],
         "circle-opacity": 1, "circle-stroke-opacity": 1 } });
       if (!map.getLayer("vehicles-3d")) map.addLayer(three.layer);
+      if (eco) for (const id of ["net-glow"]) map.removeLayer(id);
       // pastille « numéro de ligne » au-dessus du véhicule : toujours visible, même devant les bâtiments
       map.addLayer({ id: "veh-name", type: "symbol", source: "veh", minzoom: 12, filter: ["!", ["has", "point_count"]], layout: { "icon-image": ["get", "img"], "icon-offset": [0, -26], "icon-allow-overlap": true, "icon-ignore-placement": true } });
     }
@@ -183,7 +193,7 @@ export default function MapView() {
       if (only) clauses.push(["in", ["get", "line"], ["literal", only]]);
       if (s.troubledOnly) clauses.push(["in", ["get", "line"], ["literal", [...troubledLines()]]]);
       if (s.operator) clauses.push(["in", ["get", "line"], ["literal", (s.meta?.lines ?? []).flatMap((l, i) => (l.operator === s.operator ? [i] : []))]]);
-      for (const id of ["net-glow", "net-line"]) map.setFilter(id, clauses as any);
+      for (const id of eco ? ["net-line"] : ["net-glow", "net-line"]) map.setFilter(id, clauses as any);
       map.setFilter("net-alert", ["all", clauses, ["in", ["get", "lineId"], ["literal", s.alerts.filter((a) => a.severity !== "info").flatMap((a) => a.lineIds)]]] as any);
       lastDots = 0;
     }

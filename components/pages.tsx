@@ -10,6 +10,7 @@ import { Panel, Badge } from "./ui";
 import { usePlaces, PlaceList, type Place } from "./Search";
 import { flyTo, fit, home } from "./MapView";
 import { locate } from "./Shell";
+import { setQuality } from "@/lib/client/store";
 import { followTrip } from "@/lib/client/live";
 import { InstallHelp } from "./Install";
 
@@ -224,6 +225,7 @@ export function Settings() {
         <label className="mb-2 block">Fond de carte<select className="field" value={mapMode} onChange={(e) => savePrefs({ mapMode: e.target.value as State["mapMode"] })}><option value="3d">3D</option><option value="night">Nuit</option><option value="satellite">Satellite</option><option value="classic">Plan 2D</option><option value="transport">Transport</option></select></label>
         <div className="mb-2 flex flex-wrap gap-2">{[["/stations", "Arrêts"], ["/bus", "Bus"], ["/metro", "Métro"], ["/rer", "RER"], ["/tram", "Tram"], ["/trains", "Trains"], ["/about", "À propos"]].map(([h, l]) => <Link key={h} className="chip" href={h}>{l}</Link>)}</div>
       </div>
+      <label className="mb-2 block">Performance<select className="field" defaultValue={(() => { try { return localStorage.getItem("idf-quality") ?? "auto"; } catch { return "auto"; } })()} onChange={(e) => setQuality(e.target.value as "auto")}><option value="auto">Automatique</option><option value="eco">Économique (appareil modeste)</option><option value="high">Qualité maximale</option></select></label>
       <label className="block">Thème<select className="field" value={theme} onChange={(e) => savePrefs({ theme: e.target.value as "dark" | "light" })}><option value="dark">Sombre</option><option value="light">Clair</option></select></label>
       <button className="chip my-3" onClick={() => { set({ favLines: [], favStops: [], userPos: null }); savePrefs({}); home(); }}>Effacer favoris et position</button>
       <h2 className="font-semibold">État des données</h2>

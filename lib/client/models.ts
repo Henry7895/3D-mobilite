@@ -151,7 +151,7 @@ export function vehicleLayer(center: [number, number]) {
     id: "vehicles-3d", type: "custom", renderingMode: "3d",
     onAdd(m, gl) {
       map = m;
-      renderer ??= new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl as WebGL2RenderingContext, antialias: true });
+      renderer ??= new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl as WebGL2RenderingContext, antialias: devicePixelRatio < 2 && !document.documentElement.dataset.q?.includes("eco") });
       renderer!.autoClear = false;
     },
     render(_gl, args) {

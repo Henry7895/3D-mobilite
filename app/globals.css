@@ -88,3 +88,17 @@ html,body { height:100%; margin:0; overflow:hidden; background:var(--bg); color:
 @media (max-width:767px) { button, a.chip, .btn { transition:transform .25s cubic-bezier(.3,1.8,.5,1); } button:active, a.chip:active, a.liquid:active { transform:scale(.94); } }
 .rise { animation:rise .45s cubic-bezier(.3,1.3,.5,1) both; }
 @keyframes rise { from { opacity:0; transform:translateY(14px); } }
+
+/* thème « verre liquide » : reflet en haut, ombre douce, léger voile coloré ; le flou (coûteux) seulement en qualité maximale */
+.glass { background:linear-gradient(180deg, color-mix(in srgb, var(--fg) 7%, var(--glass)), var(--glass) 55%); border:1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.5), inset 0 -1px 1px rgba(255,255,255,.12), 0 8px 24px rgba(15,23,42,.2); }
+:root[data-theme="dark"] .glass { box-shadow:inset 0 1px 0 rgba(255,255,255,.16), inset 0 -1px 1px rgba(255,255,255,.04), 0 8px 24px rgba(0,0,0,.4); }
+:root[data-q="eco"] .glass, :root[data-q="eco"] .liquid { backdrop-filter:none; -webkit-backdrop-filter:none; background:color-mix(in srgb, var(--bg) 94%, transparent); }
+:root[data-q="eco"] .splash .floor, :root[data-q="eco"] .splash path.glow { display:none; }
+.chip { background:color-mix(in srgb, var(--fg) 5%, transparent); box-shadow:inset 0 1px 0 rgba(255,255,255,.3); }
+.chip[aria-pressed="true"] { box-shadow:inset 0 1px 0 rgba(255,255,255,.45), 0 2px 8px color-mix(in srgb, var(--accent) 40%, transparent); }
+.btn { background:linear-gradient(180deg, color-mix(in srgb, var(--accent) 82%, #fff), var(--accent)); box-shadow:inset 0 1px 0 rgba(255,255,255,.55), 0 6px 16px color-mix(in srgb, var(--accent) 35%, transparent); }
+.field { background:color-mix(in srgb, var(--fg) 4%, transparent); box-shadow:inset 0 1px 2px rgba(0,0,0,.08); }
+.row:active { background:color-mix(in srgb, var(--accent) 14%, transparent); }
+@media (max-width:767px) { .glass { backdrop-filter:blur(10px) saturate(160%); -webkit-backdrop-filter:blur(10px) saturate(160%); } }
+:root[data-q="eco"] .glass { backdrop-filter:none; -webkit-backdrop-filter:none; }
