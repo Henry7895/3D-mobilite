@@ -266,7 +266,7 @@ export default function MapView() {
       if (s.highlight !== p.highlight || s.zone !== p.zone || s.lineFilter !== p.lineFilter || s.station !== p.station || s.modes !== p.modes || s.alerts !== p.alerts || s.operator !== p.operator || s.troubledOnly !== p.troubledOnly || s.destination !== p.destination || s.meta !== p.meta || s.live !== p.live) paintData(s);
       if (s.modes !== p.modes) refresh();
       if (s.userPos !== p.userPos && s.userPos) {
-        const dot = document.createElement("div"); dot.className = "user-dot"; dot.setAttribute("aria-label", "Votre position");
+        const dot = document.createElement("div"); dot.setAttribute("aria-label", "Votre position"); const inner = document.createElement("div"); inner.className = "user-dot"; dot.appendChild(inner);
         userMarker?.remove(); userMarker = new maplibregl.Marker({ element: dot }).setLngLat(s.userPos).addTo(map);
       }
       lastDots = 0;

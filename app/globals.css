@@ -115,4 +115,4 @@ html,body { height:100%; margin:0; overflow:hidden; background:var(--bg); color:
 .timeline li.now i { animation:beat 1.8s ease-in-out infinite; }
 @keyframes beat { 50% { box-shadow:0 0 0 8px transparent; } }
 .badge { animation:pop-in .35s both; }
-.user-dot { animation:ping 2s ease-out infinite; } @keyframes ping { 70% { box-shadow:0 0 0 18px rgba(37,99,235,0); } }
+.user-dot { animation:user-pulse 2s ease-out infinite; } @keyframes user-pulse { 70% { box-shadow:0 0 0 18px rgba(37,99,235,0); } }
