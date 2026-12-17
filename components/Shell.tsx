@@ -67,7 +67,6 @@ function CityPicker() {
 function TopBar() {
   const path = usePathname().replace(/(.)\/$/, "$1");
   const full = ["/itineraire", "/favoris", "/parametres", "/about"].includes(path);
-  const [searching, setSearching] = useState(false);
   const meta = useStore((s) => s.meta), rt = useStore((s) => s.realtime), err = useStore((s) => s.fetchError);
   const theme = useStore((s) => s.theme), pos = useStore((s) => s.userPos), last = useStore((s) => s.lastUpdate);
   const status = err ? ["#f87171", "Hors ligne"] : !meta ? ["#94a3b8", "Connexion…"] : meta.demo ? ["#e879f9", "DÉMO fictive"]
@@ -77,9 +76,8 @@ function TopBar() {
     <header className={`${full ? "max-md:!hidden " : ""}glass safe-top pointer-events-auto absolute inset-x-2 top-2 z-40 flex h-14 items-center gap-2 rounded-2xl px-3`}>
       <Link href="/" className="shrink-0 font-black tracking-tight max-md:hidden">IDF <span style={{ color: "var(--accent)" }}>LIVE 3D</span><span className="mute block text-[10px] font-normal tracking-normal max-lg:hidden">Tous vos transports. Une seule carte. En temps réel.</span></Link>
       <CityPicker />
-      <Link href="/itineraire" className={`min-w-0 flex-1 truncate rounded-full bg-[var(--edge)] px-4 py-2 text-sm font-semibold md:hidden ${searching ? "invisible" : ""}`}>Où allez-vous ?</Link>
-      <button className="chip md:!hidden" aria-label="Rechercher" aria-expanded={searching} onClick={() => setSearching(!searching)}><Icon n="search" /></button>
-      <div className={`min-w-0 flex-1 md:flex ${searching ? "max-md:absolute max-md:inset-x-0 max-md:top-16 max-md:flex max-md:rounded-2xl max-md:bg-[var(--bg)]" : "max-md:hidden"}`}><SearchBar /></div>
+      <Link href="/itineraire" className={`min-w-0 flex-1 truncate rounded-full bg-[var(--edge)] px-4 py-2 text-sm font-semibold md:hidden`}>Où allez-vous ?</Link>
+      <div className="min-w-0 flex-1 max-md:hidden md:flex"><SearchBar /></div>
       <div className="ml-auto flex shrink-0 items-center gap-2">
         <span className="chip !cursor-default" title={detail} role="status"><span className="h-2 w-2 rounded-full" style={{ background: status[0] }} /><span className="max-md:hidden">{status[1]}</span></span>
         <span className="mute text-xs max-xl:hidden">{pos ? `${pos[1].toFixed(3)}, ${pos[0].toFixed(3)}` : "Position non partagée"}</span>
