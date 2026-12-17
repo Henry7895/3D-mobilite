@@ -102,3 +102,17 @@ html,body { height:100%; margin:0; overflow:hidden; background:var(--bg); color:
 .row:active { background:color-mix(in srgb, var(--accent) 14%, transparent); }
 @media (max-width:767px) { .glass { backdrop-filter:blur(10px) saturate(160%); -webkit-backdrop-filter:blur(10px) saturate(160%); } }
 :root[data-q="eco"] .glass { backdrop-filter:none; -webkit-backdrop-filter:none; }
+
+/* chargement et animations */
+.map-loader { transition:opacity .6s, transform .6s; text-shadow:0 1px 8px var(--bg); } .map-loader.done { opacity:0; transform:translateY(-12px); visibility:hidden; }
+.loader-bar { width:11rem; height:5px; border-radius:5px; background:color-mix(in srgb, var(--fg) 15%, transparent); overflow:hidden; }
+.loader-bar i { display:block; width:40%; height:100%; border-radius:5px; background:linear-gradient(90deg,#ffcd00,#e3051c,#7c3aed,#00a88f); animation:loader 1.1s ease-in-out infinite; }
+@keyframes loader { from { transform:translateX(-110%); } to { transform:translateX(280%); } }
+.island { animation:pop-in .5s cubic-bezier(.2,1.2,.4,1) both; }
+@keyframes pop-in { from { opacity:0; transform:translateY(-16px) scale(.92); } }
+.row { transition:background .2s, transform .2s; } .row:active { transform:scale(.98); }
+.chip { transition:background .25s, transform .2s, box-shadow .25s; }
+.timeline li.now i { animation:beat 1.8s ease-in-out infinite; }
+@keyframes beat { 50% { box-shadow:0 0 0 8px transparent; } }
+.badge { animation:pop-in .35s both; }
+.user-dot { animation:ping 2s ease-out infinite; } @keyframes ping { 70% { box-shadow:0 0 0 18px rgba(37,99,235,0); } }

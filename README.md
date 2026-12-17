@@ -60,3 +60,10 @@ avec tous les bus sur téléphone restent à vérifier. Les adresses Helsinki et
 ## Version 7
 - Performance : mode « Économique » automatique sur appareil modeste (Réglages → Performance pour le forcer) : résolution réduite, moins de couches, 20 images/s, 160 véhicules 3D max, pas de flou. Plus de regroupement des véhicules (coûteux) ; en vue large, bus masqués.
 - Thème verre liquide étendu à tous les panneaux, boutons et champs.
+
+## Version 8
+
+- Mode nuit automatique (lever/coucher du soleil calculés par ville, `lib/client/sun.ts`) ; réglable dans Réglages → « Nuit automatique ».
+- Véhicules éclairés la nuit : phares, faisceaux, feux arrière, fenêtres allumées (`lib/client/models.ts`).
+- Interface animée : ouverture de la carte en vol, barre de chargement, panneaux élastiques, listes en cascade.
+- Pop-up « Mise à jour » au lancement, une seule fois par version. Pour chaque mise à jour : changer `VERSION` et `NEWS` dans `lib/version.ts` (uniquement les nouveautés).

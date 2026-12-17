@@ -39,7 +39,7 @@ export default function MapView() {
   useEffect(() => {
     maplibregl.setWorkerUrl(`${BASE}/maplibre/maplibre-gl-worker.mjs`);
     const eco = isEco();
-    const map = new maplibregl.Map({ pixelRatio: eco ? 1 : Math.min(devicePixelRatio, innerWidth < 768 ? 1.75 : 2), fadeDuration: eco ? 0 : 100, maxTileCacheSize: eco ? 40 : undefined, container: el.current!, style: { version: 8, sources: {}, layers: [] }, ...homeView(), maxPitch: 75, attributionControl: false, canvasContextAttributes: { antialias: true } });
+    const map = new maplibregl.Map({ pixelRatio: eco ? Math.min(devicePixelRatio, 1.5) : Math.min(devicePixelRatio, innerWidth < 768 ? 1.75 : 2), fadeDuration: eco ? 0 : 100, maxTileCacheSize: eco ? 40 : undefined, container: el.current!, style: { version: 8, sources: {}, layers: [] }, ...homeView(), maxPitch: 75, attributionControl: false, canvasContextAttributes: { antialias: true } });
     mapRef = map;
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: `Transports : ${get().city!.credit} · Fonds : OpenFreeMap / OpenStreetMap` }), "bottom-right");
     if (innerWidth < 768) map.once("idle", () => el.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"));
@@ -48,7 +48,7 @@ export default function MapView() {
     const patterns = new Map<number, { shape: LL[]; cum: number[] } | null>();
     const shown = new Map<string, { d: number; pattern: number; t: number }>();
     let network: { lines: GeoJSON.FeatureCollection; stations: GeoJSON.FeatureCollection } | null = null;
-    let ready = false, dead = false, styleKey = "", userMarker: maplibregl.Marker | null = null;
+    let intro = false, ready = false, dead = false, styleKey = "", userMarker: maplibregl.Marker | null = null;
     let seq = 0, lastDots = 0, lastFrame = 0; const coarse = new Map<string, LL>(); let placedIds: LiveVehicle[] = [];
 
     // ---- données -------------------------------------------------------
@@ -148,7 +148,7 @@ export default function MapView() {
         placed.sort((p, q) => (p.lng - c.lng) ** 2 + (p.lat - c.lat) ** 2 - ((q.lng - c.lng) ** 2 + (q.lat - c.lat) ** 2));
         placed.length = eco ? 160 : 600;
       }
-      three.update(close ? placed : [], zoom);
+      three.update(close ? placed : [], zoom, get().theme === "dark" && get().mapMode !== "satellite");
       if (close && !eco) map.triggerRepaint(); else if (close) map.triggerRepaint();
     }
 
@@ -209,7 +209,11 @@ export default function MapView() {
         addLayers(); ready = true; paintData(get());
         const flat = get().mapMode === "classic";
         map.setMaxPitch(flat ? 0 : 75);
-        if (!flat && map.getPitch() < 5) map.easeTo({ pitch: 55 });
+        if (!intro) { intro = true; // ouverture en vol : on part d'une vue haute puis on plonge vers la ville
+          if (!flat) { const h = homeView(); map.jumpTo({ ...h, zoom: h.zoom - 1.8, pitch: 0, bearing: 0 }); map.once("idle", () => { map.easeTo({ ...h, duration: 2600, easing: (t) => 1 - (1 - t) ** 3 }); set({ mapReady: true }); }); }
+          else map.once("idle", () => set({ mapReady: true }));
+          setTimeout(() => set({ mapReady: true }), 12_000);
+        } else if (!flat && map.getPitch() < 5) map.easeTo({ pitch: 55 });
       });
       map.setStyle(style, { diff: false });
       set({ basemapOk: ok });

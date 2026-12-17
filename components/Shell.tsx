@@ -11,6 +11,8 @@ import SearchBar from "./Search";
 import { VehicleDetails, StopDetails } from "./details";
 import LiveCard from "./LiveCard";
 import Nearby from "./Nearby";
+import Whatsnew from "./Whatsnew";
+import { isNight } from "@/lib/client/sun";
 import { setupApp, InstallBanner } from "./Install";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false });
@@ -83,7 +85,7 @@ function TopBar() {
         <span className="mute text-xs max-xl:hidden">{pos ? `${pos[1].toFixed(3)}, ${pos[0].toFixed(3)}` : "Position non partagée"}</span>
         <button className="chip max-md:!hidden" aria-label="Me géolocaliser" title="Me géolocaliser" onClick={async () => { const p = await locate(); if (p) (await import("./MapView")).flyTo(p, 15); }}>◉</button>
         <Clock />
-        <button className="chip max-md:!hidden" aria-label="Changer de thème" onClick={() => { const next = theme === "dark" ? "light" : "dark"; savePrefs({ theme: next, mapMode: next === "light" && get().mapMode === "night" ? "3d" : get().mapMode }); }}>{theme === "dark" ? "☀" : "☾"}</button>
+        <button className="chip max-md:!hidden" aria-label="Changer de thème" onClick={() => { const next = theme === "dark" ? "light" : "dark"; savePrefs({ auto: false, theme: next, mapMode: next === "light" && get().mapMode === "night" ? "3d" : get().mapMode }); }}>{theme === "dark" ? "☀" : "☾"}</button>
       </div>
     </header>
   );
@@ -177,6 +179,16 @@ function MapControls() {
 
 const TABS = [["/", "map", "Carte"], ["/itineraire", "route", "Itinéraire"], ["/trafic", "info", "Infos"], ["/favoris", "star", "Favoris"], ["/parametres", "cog", "Réglages"]] as const;
 
+function MapLoader() {
+  const ready = useStore((s) => s.mapReady), city = useStore((s) => s.city?.name);
+  return (
+    <div aria-hidden={ready} className={`map-loader pointer-events-none absolute inset-x-0 top-[40%] z-20 flex flex-col items-center gap-3 ${ready ? "done" : ""}`} role="status">
+      <div className="loader-bar"><i /></div>
+      <span className="text-sm font-semibold">Chargement de la carte{city ? ` de ${city}` : ""}…</span>
+    </div>
+  );
+}
+
 /** Barre flottante « verre » : la pastille glisse sous le doigt, la barre se réduit quand on déplace la carte. */
 function TabBar({ path }: { path: string }) {
   const router = useRouter();
@@ -233,6 +245,21 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     return () => { off = true; clearInterval(t); };
   }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  // nuit / jour automatiques selon le soleil de la ville ; ne change que lors du passage jour ↔ nuit (vos choix manuels restent)
+  useEffect(() => {
+    let last: boolean | null = null;
+    const check = () => {
+      const s = get(), c = s.city; if (!s.auto || !c) return;
+      const night = isNight(c.center[1], c.center[0]);
+      if (night === last) return;
+      const first = last === null; last = night;
+      if (night) savePrefs({ theme: "dark", mapMode: ["satellite", "classic", "transport"].includes(s.mapMode) && !first ? s.mapMode : "night" });
+      else savePrefs({ theme: "light", mapMode: s.mapMode === "night" ? "3d" : s.mapMode });
+    };
+    check();
+    const t = setInterval(check, 60_000);
+    return () => clearInterval(t);
+  }, [city]);
   useEffect(() => { const m = ROUTE_MODE[path]; set({ modes: m ? [m] : [...MODES], selected: null }); }, [path]);
 
   return (
@@ -254,6 +281,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <MapControls />
         <Dashboard />
         {path === "/" && <Nearby />}
+        <MapLoader />
+        <Whatsnew />
         <LiveCard />
         <InstallBanner />
         <VehicleDetails />

@@ -226,7 +226,8 @@ export function Settings() {
         <div className="mb-2 flex flex-wrap gap-2">{[["/stations", "Arrêts"], ["/bus", "Bus"], ["/metro", "Métro"], ["/rer", "RER"], ["/tram", "Tram"], ["/trains", "Trains"], ["/about", "À propos"]].map(([h, l]) => <Link key={h} className="chip" href={h}>{l}</Link>)}</div>
       </div>
       <label className="mb-2 block">Performance<select className="field" defaultValue={(() => { try { return localStorage.getItem("idf-quality") ?? "auto"; } catch { return "auto"; } })()} onChange={(e) => setQuality(e.target.value as "auto")}><option value="auto">Automatique</option><option value="eco">Économique (appareil modeste)</option><option value="high">Qualité maximale</option></select></label>
-      <label className="block">Thème<select className="field" value={theme} onChange={(e) => savePrefs({ theme: e.target.value as "dark" | "light" })}><option value="dark">Sombre</option><option value="light">Clair</option></select></label>
+      <label className="mb-2 flex items-center gap-2"><input type="checkbox" checked={useStore((s) => s.auto)} onChange={(e) => savePrefs({ auto: e.target.checked })} /> Nuit automatique (selon le soleil)</label>
+      <label className="block">Thème<select className="field" value={theme} onChange={(e) => savePrefs({ auto: false, theme: e.target.value as "dark" | "light" })}><option value="dark">Sombre</option><option value="light">Clair</option></select></label>
       <button className="chip my-3" onClick={() => { set({ favLines: [], favStops: [], userPos: null }); savePrefs({}); home(); }}>Effacer favoris et position</button>
       <h2 className="font-semibold">État des données</h2>
       <ul className="mute text-xs">

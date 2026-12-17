@@ -82,11 +82,14 @@ function car(mode: Mode, head: boolean) {
   for (const x of [-l * 0.32, l * 0.3]) for (const y of [-w * 0.45, w * 0.45])
     body.push(paint(new THREE.CylinderGeometry(0.55, 0.55, 0.35, 10).translate(x, y, 0.55), "#14181d"));
   if (head) {
-    for (const y of [-w * 0.24, w * 0.24]) body.push(box(0.16, 0.45, 0.24, l / 2 + 0.02, y, 1.1, "#fff7cc"));
     body.push(box(0.18, w * 0.42, 0.34, l / 2 - 0.02, 0, w1 + 0.22, "#ffb52e")); // girouette
     if (v.panto) for (const [x, z] of [[-1.2, 0.5], [0, 1]]) body.push(box(0.16, w * 0.7, 0.12, x, 0, h + z, "#2b323b"), box(0.12, 0.12, z, x, 0, h + z / 2, "#2b323b"));
   }
-  return { body: mergeGeometries(body), line: mergeGeometries(line) };
+  // éclairage nocturne : phares et feux arrière, fenêtres allumées (séparés pour ne les dessiner que la nuit)
+  const lamps: THREE.BufferGeometry[] = [], glow = [paint(new THREE.BoxGeometry(l - nose - 0.6, w - 0.06, w1 - w0 - 0.1).translate(-nose / 2, 0, (w0 + w1) / 2), "#ffd98a")];
+  if (head) for (const y of [-w * 0.24, w * 0.24]) lamps.push(box(0.3, 0.55, 0.3, l / 2 + 0.05, y, 1.1, "#fff6c8"));
+  for (const y of [-w * 0.36, w * 0.36]) lamps.push(box(0.2, 0.4, 0.25, -l / 2 - 0.03, y, 1.1, "#ff2a1a"));
+  return { body: mergeGeometries(body), line: mergeGeometries(line), lamps: mergeGeometries(lamps), glow: mergeGeometries(glow) };
 }
 
 export interface Placed { mode: Mode; lng: number; lat: number; bearing: number; color: string; selected: boolean; head: boolean; flip: boolean }
@@ -97,6 +100,9 @@ export function vehicleLayer(center: [number, number]) {
   const scene = new THREE.Scene(), camera = new THREE.Camera();
   const meshes = new Map<string, THREE.InstancedMesh>();
   const material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const lampMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const beamMaterial = new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const beamShape = new THREE.Shape([new THREE.Vector2(0, -0.8), new THREE.Vector2(15, -4.2), new THREE.Vector2(15, 4.2), new THREE.Vector2(0, 0.8)]);
   const shadowMaterial = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
   const instanced = (key: string, g: THREE.BufferGeometry, m: THREE.Material, max: number) => {
     const mesh = new THREE.InstancedMesh(g, m, max);
@@ -109,7 +115,10 @@ export function vehicleLayer(center: [number, number]) {
       const g = car(m, head);
       instanced(m + suffix, g.body, material, max);
       instanced(m + suffix + "c", g.line, material, max);
+      instanced(m + suffix + "l", g.lamps, lampMaterial, max);
+      instanced(m + suffix + "g", g.glow, lampMaterial, max);
     }
+    instanced(m + "b", new THREE.ShapeGeometry(beamShape).translate(SPEC[m].l / 2, 0, 0.5), beamMaterial, 1500);
     instanced(m + "s", new THREE.ShapeGeometry(outline(SPEC[m].l + 1.2, SPEC[m].w + 1.4, 1)), shadowMaterial, 4000);
   }
   const halo = new THREE.Mesh(new THREE.RingGeometry(14, 19, 48), new THREE.MeshBasicMaterial({ color: 0x2563eb, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
@@ -117,7 +126,8 @@ export function vehicleLayer(center: [number, number]) {
   const dummy = new THREE.Object3D(), color = new THREE.Color();
   let renderer: THREE.WebGLRenderer | undefined, map: maplibregl.Map;
 
-  function update(list: Placed[], zoom: number) {
+  function update(list: Placed[], zoom: number, night = false) {
+    material.color.setScalar(night ? 0.55 : 1); // la nuit la carrosserie s'assombrit, les lumières ressortent
     const scale = scaleFor(zoom);
     const used = new Map<string, number>();
     const put = (key: string, tint: string) => {
@@ -138,6 +148,12 @@ export function vehicleLayer(center: [number, number]) {
       put(v.mode + "s", "#ffffff");
       put(v.mode + (v.head ? "1" : "0"), "#ffffff");
       put(v.mode + (v.head ? "1" : "0") + "c", v.color);
+      if (night) {
+        const k = v.mode + (v.head ? "1" : "0");
+        put(k + "g", "#ffffff");
+        put(k + "l", v.flip ? "#ff5040" : "#ffffff"); // vu de l'autre bout, les phares deviennent des feux arrière
+        if (v.head && !v.flip) put(v.mode + "b", "#ffffff");
+      }
       if (v.selected && v.head && !v.flip) { halo.visible = true; halo.position.set(dummy.position.x, dummy.position.y, 0.4); halo.scale.setScalar(scale * (1 + 0.12 * Math.sin(Date.now() / 250))); }
     }
     for (const [key, mesh] of meshes) {

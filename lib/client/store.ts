@@ -20,7 +20,7 @@ export interface State {
   alerts: Alert[]; alertsError: string | null; alertsAt: number | null;
   modes: Mode[]; lineFilter: number[]; operator: string; destination: string; troubledOnly: boolean;
   zone: { label: string; ring: LL[][] } | null; station: { name: string; lines: number[] } | null;
-  theme: "dark" | "light"; mapMode: MapMode; basemapOk: boolean;
+  theme: "dark" | "light"; mapMode: MapMode; basemapOk: boolean; mapReady: boolean; auto: boolean;
   city: City | null; cities: City[]; bus: "loading" | "ok" | "failed";
   selected: string | null; follow: boolean; stop: number | null; userPos: LL | null;
   highlight: { shapes: LL[][]; color: string[]; stops: LL[] } | null;
@@ -30,7 +30,7 @@ export interface State {
 let state: State = {
   meta: null, vehicles: [], truncated: 0, skew: 0, lastUpdate: null, fetchError: null, stats: null, realtime: null,
   alerts: [], alertsError: null, alertsAt: null, modes: [...MODES], lineFilter: [], operator: "", destination: "", troubledOnly: false,
-  zone: null, station: null, theme: "dark", mapMode: "night", basemapOk: true,
+  zone: null, station: null, theme: "dark", mapMode: "night", basemapOk: true, mapReady: false, auto: true,
   city: null, cities: [], bus: "loading", selected: null, follow: false, stop: null, userPos: null, highlight: null, favLines: [], favStops: [],
   live: null, lockCard: false, canInstall: false,
 };
@@ -78,7 +78,7 @@ export function loadPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem(KEY) ?? "{}");
     const phone = innerWidth < 768;
-    set({ favLines: p.favLines ?? [], favStops: p.favStops ?? [], theme: p.theme ?? (phone ? "light" : "dark"), mapMode: p.mapMode ?? (phone ? "3d" : "night") });
+    set({ auto: p.auto ?? true, favLines: p.favLines ?? [], favStops: p.favStops ?? [], theme: p.theme ?? (phone ? "light" : "dark"), mapMode: p.mapMode ?? (phone ? "3d" : "night") });
   } catch { /* stockage indisponible */ }
 }
 export async function loadCities() {
@@ -95,8 +95,8 @@ export const zone = () => get().city?.tz ?? "Europe/Paris";
 export function savePrefs(patch: Partial<State>) {
   set(patch);
   try {
-    const { favLines, favStops, theme, mapMode } = state;
-    localStorage.setItem(KEY, JSON.stringify({ favLines, favStops, theme, mapMode }));
+    const { favLines, favStops, theme, mapMode, auto } = state;
+    localStorage.setItem(KEY, JSON.stringify({ favLines, favStops, theme, mapMode, auto }));
   } catch { /* stockage indisponible */ }
 }
 export const toggleFavLine = (id: string) => savePrefs({ favLines: state.favLines.includes(id) ? state.favLines.filter((x) => x !== id) : [...state.favLines, id] });
